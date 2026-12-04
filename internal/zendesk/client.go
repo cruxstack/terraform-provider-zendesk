@@ -175,7 +175,7 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		if err := c.limiter.Wait(ctx, route); err != nil {
 			return &Error{Method: method, Path: path, Kind: KindRateLimited, Err: err, Message: c.limiter.waitReason(route)}
 		}
-		resp, err := c.send(ctx, method, target, payload)
+		resp, err := c.send(ctx, method, target, payload) //nolint:bodyclose // decode and errorFrom close it
 		if err != nil {
 			if ctx.Err() != nil {
 				return &Error{Method: method, Path: path, Kind: KindTimeout, Err: err, Ambiguous: p.ambiguous}
@@ -291,7 +291,7 @@ func (c *Client) send(ctx context.Context, method, target string, payload []byte
 }
 
 func decode(resp *http.Response, out any) error {
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		return nil

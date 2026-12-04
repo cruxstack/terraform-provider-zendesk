@@ -9,9 +9,21 @@ import (
 )
 
 func accountResources() []func() resource.Resource {
-	return []func() resource.Resource{}
+	return []func() resource.Resource{
+		NewBrandResource,
+		NewCustomStatusResource,
+	}
 }
 
 func accountDataSources() []func() datasource.DataSource {
-	return []func() datasource.DataSource{}
+	return []func() datasource.DataSource{
+		NewAccountDataSource,
+		NewBrandDataSource,
+		NewBrandsDataSource,
+		NewCustomRolesDataSource,
+		NewLocalesDataSource,
+		NewSecuritySettingsDataSource,
+		NewSSODataSource,
+		NewUsersDataSource,
+	}
 }

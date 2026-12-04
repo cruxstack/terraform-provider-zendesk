@@ -112,7 +112,7 @@ func StatusOf(err error) int {
 }
 
 func errorFrom(method, path string, resp *http.Response) *Error {
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	e := &Error{
 		Method:     method,

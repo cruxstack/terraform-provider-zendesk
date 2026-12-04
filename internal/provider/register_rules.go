@@ -9,7 +9,12 @@ import (
 )
 
 func ruleResources() []func() resource.Resource {
-	return []func() resource.Resource{}
+	return []func() resource.Resource{
+		NewWebhookResource,
+		NewTriggerCategoryResource,
+		NewTriggerResource,
+		NewTriggerOrderResource,
+	}
 }
 
 func ruleDataSources() []func() datasource.DataSource {

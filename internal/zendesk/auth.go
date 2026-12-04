@@ -100,7 +100,7 @@ func (cc *clientCredentials) mint(ctx context.Context) (string, time.Duration, e
 			lastErr = &tokenError{msg: err.Error()}
 		} else {
 			b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				var out struct {
 					AccessToken string `json:"access_token"`

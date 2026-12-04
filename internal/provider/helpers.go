@@ -84,30 +84,6 @@ func putBool(body map[string]any, key string, v types.Bool) {
 	}
 }
 
-// putInt64 sets body[key] when v is known.
-func putInt64(body map[string]any, key string, v types.Int64) {
-	if known(v) {
-		body[key] = v.ValueInt64()
-	}
-}
-
-// putID sets body[key] to the numeric ID in v when v is known; "" sends null.
-func putID(body map[string]any, key string, v types.String, diags *diag.Diagnostics) {
-	if !known(v) {
-		return
-	}
-	if v.ValueString() == "" {
-		body[key] = nil
-		return
-	}
-	n, err := zendesk.ParseID(v.ValueString())
-	if err != nil {
-		diags.AddError("Invalid ID for "+key, err.Error())
-		return
-	}
-	body[key] = n
-}
-
 func stringOrNull(p *string) types.String {
 	if p == nil {
 		return types.StringNull()
