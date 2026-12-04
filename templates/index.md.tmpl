@@ -1,0 +1,69 @@
+---
+page_title: "zendesk Provider"
+description: |-
+  Manage Zendesk Support configuration: groups, brands, fields, ticket forms, custom statuses, webhooks and triggers.
+---
+
+# zendesk Provider
+
+Manages Zendesk Support configuration: agent groups, brands, ticket, user and organization fields, ticket forms and
+their order, custom ticket statuses, webhooks, trigger categories, and triggers and their order. Data sources read the
+account, admins and agents, custom roles, security settings, SSO and locales for audits.
+
+Works with Terraform and OpenTofu 1.11 and later.
+
+Three rules hold for every resource:
+
+- **An optional attribute left out of the configuration is left as Zendesk has it.** Nothing is reset to a provider
+  default. To clear a string, set it to `""`.
+- **Arrays are sent whole.** Zendesk replaces arrays on update, so trigger conditions and actions, field options and
+  form field lists are always sent complete.
+- **Order is managed separately.** Object resources never set positions; `zendesk_trigger_order` and
+  `zendesk_ticket_form_order` do.
+
+## Example Usage
+
+{{ tffile "examples/provider/provider.tf" }}
+
+## Authentication
+
+The provider uses OAuth only. Zendesk is retiring API tokens (new tokens can no longer be created, and existing ones
+stop working on April 30, 2027), so they aren't supported.
+
+| Mode | Configure | Acts as | Notes |
+| --- | --- | --- | --- |
+| Access token | `access_token` or `ZENDESK_ACCESS_TOKEN` | The user who authorized the token | Typically an admin's own token from the authorization code flow with PKCE. Used as is and never refreshed, so mint it with a lifetime longer than the run. |
+| Client credentials | `client_id` and `client_secret`, or `ZENDESK_CLIENT_ID` and `ZENDESK_CLIENT_SECRET` | The OAuth client's owner | Needs a confidential OAuth client. The provider mints tokens with `expires_in` set to `token_lifetime` (1800 seconds by default) and mints a new one when a token expires or is rejected. |
+
+`access_token` takes precedence over client credentials. Configuration attributes take precedence over environment
+variables.
+
+Most resources need the credential to act as an admin, or as an agent whose custom role allows managing the objects.
+Tokens need the `read` scope for plans and the `write` scope for changes. Some objects need a higher Zendesk plan
+(for example, custom roles need Enterprise). When a call is refused, the error says which of these applies.
+
+## Rate limits
+
+A Zendesk account's rate limit (200 to 2,500 requests a minute, by plan) is shared by everything that calls the API:
+agents' apps, identity provisioning, integrations and this provider. When it runs out, Zendesk refuses requests from
+all of them. The provider is built to be a good neighbour:
+
+- **A budget, not the whole limit.** By default the provider sends at most a quarter of the account's limit, which it
+  learns from the first response. `max_requests_per_minute` (or `ZENDESK_MAX_REQUESTS_PER_MINUTE`) sets a different
+  budget. The budget applies to one provider configuration and is shared by every resource in the run.
+- **Backing off when others are busy.** When less than a fifth of the account's limit is left in the current minute,
+  the provider waits for the minute to reset.
+- **One pause for everyone.** When Zendesk answers `429 Too Many Requests`, every request of the run waits for
+  `Retry-After`, rather than each retrying on its own. Endpoints with their own limits (reported in
+  `Zendesk-RateLimit-*` headers) are paused on their own.
+- **Retries within the timeout.** `503` answers with `Retry-After`, other server errors and network errors on reads,
+  updates and deletes, and `409` conflicts are retried with backoff, within the resource's `timeouts`. If Zendesk asks
+  for a longer wait than the time left, the call fails at once and says so.
+- **No duplicate creates.** When a create fails without saying whether it was saved, the provider looks for the object
+  before trying again, and adopts it if it was created.
+- **Fewer requests.** A refresh reads each object type with one list call, shared by all its resources, instead of one
+  call per object.
+
+Run with `TF_LOG=INFO` to see every wait, with the limit that caused it.
+
+{{ .SchemaMarkdown | trimspace }}
