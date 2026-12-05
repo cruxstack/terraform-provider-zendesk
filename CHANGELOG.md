@@ -8,6 +8,8 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
 ### Added
 
 - Resources: `zendesk_automation`, `zendesk_macro`, `zendesk_view`,
@@ -115,5 +117,6 @@ and this project adheres to
   of the API. Acceptance tests against a local mock of the Zendesk API follow
   in the next release.
 
-[unreleased]: https://github.com/cruxstack/terraform-provider-zendesk/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/cruxstack/terraform-provider-zendesk/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/cruxstack/terraform-provider-zendesk/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/cruxstack/terraform-provider-zendesk/releases/tag/v0.1.0

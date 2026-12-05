@@ -49,7 +49,7 @@ terraform {
   required_providers {
     zendesk = {
       source  = "cruxstack/zendesk"
-      version = "~> 0.1"
+      version = "~> 0.2"
     }
   }
 }
