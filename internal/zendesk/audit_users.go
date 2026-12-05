@@ -25,14 +25,21 @@ type AuditUser struct {
 
 // ListUsersByRole lists the users with role ("admin", "agent" or
 // "end-user"), optionally only those with a custom role, using cursor
-// pagination. The role filter is always sent.
+// pagination. The role filter is always sent. The custom role is also
+// checked here, in case Zendesk ignores permission_set.
 func (c *Client) ListUsersByRole(ctx context.Context, role, customRoleID string) ([]AuditUser, error) {
 	if role == "" {
 		return nil, fmt.Errorf("listing users needs a role filter")
 	}
 	q := url.Values{"role": {role}}
+	var roleID int64
 	if customRoleID != "" {
-		q.Set("permission_set", customRoleID)
+		n, err := ParseID(customRoleID)
+		if err != nil {
+			return nil, err
+		}
+		roleID = n
+		q.Set("permission_set", ID(n))
 	}
 	items, err := c.ListAll(ctx, "/api/v2/users", q, "users", true)
 	if err != nil {
@@ -43,6 +50,9 @@ func (c *Client) ListUsersByRole(ctx context.Context, role, customRoleID string)
 		var u AuditUser
 		if err := json.Unmarshal(raw, &u); err != nil {
 			return nil, fmt.Errorf("decoding users: %w", err)
+		}
+		if roleID != 0 && (u.CustomRoleID == nil || *u.CustomRoleID != roleID) {
+			continue
 		}
 		out = append(out, u)
 	}
