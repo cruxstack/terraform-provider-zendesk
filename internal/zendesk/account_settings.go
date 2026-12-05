@@ -50,6 +50,9 @@ type acctBool struct {
 }
 
 func (b *acctBool) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		return nil
+	}
 	var v bool
 	if json.Unmarshal(raw, &v) == nil {
 		b.v = &v

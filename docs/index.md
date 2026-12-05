@@ -59,8 +59,10 @@ stop working on April 30, 2027), so they aren't supported.
 variables.
 
 Most resources need the credential to act as an admin, or as an agent whose custom role allows managing the objects.
-Tokens need the `read` scope for plans and the `write` scope for changes. Some objects need a higher Zendesk plan
-(for example, custom roles need Enterprise). When a call is refused, the error says which of these applies.
+Tokens need the `read` scope for plans and the `write` scope for changes. Client credentials request `read write`
+unless `scope` says otherwise; the security settings and SSO data sources may also need `security:read`. Some objects
+need a higher Zendesk plan (for example, custom roles need Enterprise). When a call is refused, the error says which of
+these applies.
 
 ## Rate limits
 
@@ -95,5 +97,6 @@ Run with `TF_LOG=INFO` to see every wait, with the limit that caused it.
 - `client_id` (String) Identifier of a confidential OAuth client, for the client credentials grant. The provider mints tokens as the client's owner and renews them. Read from `ZENDESK_CLIENT_ID` when unset.
 - `client_secret` (String, Sensitive) Secret of the OAuth client. Read from `ZENDESK_CLIENT_SECRET` when unset.
 - `max_requests_per_minute` (Number) Most requests a minute this provider configuration sends. Defaults to a quarter of the account's rate limit, which Zendesk reports on the first request, leaving the rest to the account's other clients. Read from `ZENDESK_MAX_REQUESTS_PER_MINUTE` when unset.
+- `scope` (String) Space-separated OAuth scopes requested for tokens minted with client credentials. Defaults to `read write`. Add `security:read` for the `zendesk_security_settings` and `zendesk_sso` data sources if `read` doesn't cover them. Not used with `access_token`.
 - `subdomain` (String) The account's subdomain: `example` for `example.zendesk.com`. Read from `ZENDESK_SUBDOMAIN` when unset. Required in one of the two places.
 - `token_lifetime` (Number) Lifetime in seconds of tokens minted with client credentials, sent as `expires_in`. Between 300 and 172800. Defaults to 1800. Always sent, because older OAuth clients otherwise mint tokens that never expire.

@@ -66,9 +66,9 @@ resource "zendesk_ticket_field" "account_manager" {
 - `relationship_target_type` (String) For `lookup` and `multi_lookup` fields: the type of object the field references, such as `zen:user`, `zen:organization`, `zen:ticket` or `zen:custom_object:<key>`. Required when creating such a field and not allowed for other types. Changing it replaces the field.
 - `required` (Boolean) Whether agents must fill the field to solve a ticket. Left as Zendesk has it when omitted.
 - `required_in_portal` (Boolean) Whether end users must fill the field to submit a request. Left as Zendesk has it when omitted.
-- `tag` (String) For `checkbox` fields: a tag added to tickets when the box is checked. Not allowed for other types. A tag can't be used by another field or option. Left as Zendesk has it when omitted; set `""` to clear it.
+- `tag` (String) For `checkbox` fields: a lowercase tag added to tickets when the box is checked. Not allowed for other types. A tag can't be used by another field or option. Left as Zendesk has it when omitted; set `""` to clear it.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
-- `title_in_portal` (String) The title end users see in the help center. Left as Zendesk has it when omitted; Zendesk uses `title` for new fields.
+- `title_in_portal` (String) The title end users see in the help center. Left as Zendesk has it when omitted; Zendesk uses `title` until it's set, so a new `title` may change it.
 - `visible_in_portal` (Boolean) Whether end users see the field in the help center. Left as Zendesk has it when omitted. End users can fill the field only when it's also `editable_in_portal`.
 
 ### Read-Only
@@ -83,7 +83,7 @@ resource "zendesk_ticket_field" "account_manager" {
 Required:
 
 - `name` (String) The name agents see. A dynamic content placeholder such as `{{dc.plan_gold}}` is kept as written.
-- `value` (String) The tag stored when the option is selected. Must be unique within the field and contain no whitespace. Options are matched by value: changing an option's value removes the old option and adds a new one.
+- `value` (String) The tag stored when the option is selected. Must be unique within the field, lowercase and contain no whitespace. Options are matched by value: changing an option's value removes the old option and adds a new one.
 
 Optional:
 

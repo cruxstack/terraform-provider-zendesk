@@ -144,7 +144,7 @@ func (l *Limiter) Wait(ctx context.Context, route string) error {
 	now := l.now()
 	r := l.bucket.ReserveN(now, 1)
 	d := r.DelayFrom(now)
-	if dl, ok := ctx.Deadline(); ok && dl.Sub(now) < d {
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < d {
 		r.CancelAt(now)
 		l.mu.Unlock()
 		return fmt.Errorf("the provider's request budget (%d a minute) leaves no time before the operation's deadline", l.budgetFor(l.accountOrAssumed()))

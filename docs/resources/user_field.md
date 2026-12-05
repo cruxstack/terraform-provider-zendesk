@@ -50,7 +50,7 @@ resource "zendesk_user_field" "vip" {
 - `regexp_for_validation` (String) For `regexp` fields: the pattern values must match. Not allowed for other types. Left as Zendesk has it when omitted.
 - `relationship_filter` (String) For `lookup` fields: a JSON-encoded filter that limits the records offered, in the conditions format, such as `jsonencode({ all = [{ field = "role", operator = "is", value = "Agent" }] })`. Left as Zendesk has it when omitted. Formatting differences don't plan changes.
 - `relationship_target_type` (String) For `lookup` fields: the type of object the field references, such as `zen:user`, `zen:organization`, `zen:ticket` or `zen:custom_object:<key>`. Required when creating such a field and not allowed for other types. Changing it replaces the field.
-- `tag` (String) For `checkbox` fields: a tag added to users when the box is checked. Not allowed for other types. Left as Zendesk has it when omitted; set `""` to clear it.
+- `tag` (String) For `checkbox` fields: a lowercase tag added to users when the box is checked. Not allowed for other types. Left as Zendesk has it when omitted; set `""` to clear it.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
@@ -64,7 +64,7 @@ resource "zendesk_user_field" "vip" {
 Required:
 
 - `name` (String) The name agents see. A dynamic content placeholder such as `{{dc.plan_gold}}` is kept as written.
-- `value` (String) The tag stored when the option is selected. Must be unique within the field and contain no whitespace. Options are matched by value: changing an option's value removes the old option and adds a new one.
+- `value` (String) The tag stored when the option is selected. Must be unique within the field, lowercase and contain no whitespace. Options are matched by value: changing an option's value removes the old option and adds a new one.
 
 Read-Only:
 

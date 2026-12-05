@@ -39,8 +39,10 @@ stop working on April 30, 2027), so they aren't supported.
 variables.
 
 Most resources need the credential to act as an admin, or as an agent whose custom role allows managing the objects.
-Tokens need the `read` scope for plans and the `write` scope for changes. Some objects need a higher Zendesk plan
-(for example, custom roles need Enterprise). When a call is refused, the error says which of these applies.
+Tokens need the `read` scope for plans and the `write` scope for changes. Client credentials request `read write`
+unless `scope` says otherwise; the security settings and SSO data sources may also need `security:read`. Some objects
+need a higher Zendesk plan (for example, custom roles need Enterprise). When a call is refused, the error says which of
+these applies.
 
 ## Rate limits
 

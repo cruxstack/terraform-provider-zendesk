@@ -79,11 +79,12 @@ func fieldOptionsSchema(ticket bool, optionTypes []string, owners string) schema
 		},
 		"value": schema.StringAttribute{
 			Required: true,
-			MarkdownDescription: "The tag stored when the option is selected. Must be unique within the field and " +
-				"contain no whitespace. Options are matched by value: changing an option's value removes the old " +
-				"option and adds a new one.",
+			MarkdownDescription: "The tag stored when the option is selected. Must be unique within the field, " +
+				"lowercase and contain no whitespace. Options are matched by value: changing an option's value " +
+				"removes the old option and adds a new one.",
 			Validators: []validator.String{
 				stringvalidator.RegexMatches(fieldOptionValueRE, "must not be empty or contain whitespace"),
+				fieldLowercaseValidator{},
 			},
 		},
 	}
@@ -482,6 +483,26 @@ func (fieldJSONObjectValidator) ValidateString(_ context.Context, req validator.
 	}
 }
 
+// fieldLowercaseValidator requires a lowercase value, as Zendesk stores
+// tags.
+type fieldLowercaseValidator struct{}
+
+func (fieldLowercaseValidator) Description(context.Context) string { return "must be lowercase" }
+
+func (v fieldLowercaseValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (fieldLowercaseValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if !known(req.ConfigValue) {
+		return
+	}
+	if v := req.ConfigValue.ValueString(); v != strings.ToLower(v) {
+		resp.Diagnostics.AddAttributeError(req.Path, "Value must be lowercase",
+			fmt.Sprintf("%q must be lowercase: Zendesk stores tags in lowercase, so %q would never match.", v, strings.ToLower(v)))
+	}
+}
+
 // fieldRelationshipSchemas returns the lookup attributes shared by every
 // field resource.
 func fieldRelationshipSchemas(lookupTypes string) (schema.StringAttribute, schema.StringAttribute) {
@@ -588,9 +609,13 @@ func fieldPutChangedBool(body map[string]any, key string, plan, state types.Bool
 }
 
 // fieldPutChangedJSON sets body[key] when the planned JSON is known and differs
-// from state.
+// from state. An empty object is sent as null, which clears the value.
 func fieldPutChangedJSON(body map[string]any, key string, plan, state types.String) {
 	if known(plan) && !plan.Equal(state) {
+		if v, ok := fieldJSONCanonical([]byte(plan.ValueString())); ok && reflect.DeepEqual(v, map[string]any{}) {
+			body[key] = nil
+			return
+		}
 		body[key] = json.RawMessage(plan.ValueString())
 	}
 }
@@ -824,9 +849,10 @@ func (r *fieldProfileResource) Schema(ctx context.Context, _ resource.SchemaRequ
 			"tag": schema.StringAttribute{
 				Optional: true,
 				Computed: true,
-				MarkdownDescription: fmt.Sprintf("For `checkbox` fields: a tag added to %s when the box is checked. "+
-					"Not allowed for other types. Left as Zendesk has it when omitted; set `\"\"` to clear it.", k.owners),
+				MarkdownDescription: fmt.Sprintf("For `checkbox` fields: a lowercase tag added to %s when the box is "+
+					"checked. Not allowed for other types. Left as Zendesk has it when omitted; set `\"\"` to clear it.", k.owners),
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				Validators:    []validator.String{fieldLowercaseValidator{}},
 			},
 			"custom_field_options":     fieldOptionsSchema(false, k.optionTypes, k.owners),
 			"relationship_target_type": target,
@@ -875,9 +901,22 @@ func (r *fieldProfileResource) ModifyPlan(ctx context.Context, req resource.Modi
 		return
 	}
 	if state.System.ValueBool() {
-		if known(plan.Title) && !plan.Title.Equal(state.Title) {
-			resp.Diagnostics.AddAttributeError(path.Root("title"), "System fields can't be changed",
-				fmt.Sprintf("%s %s is a system field: Zendesk only allows changing active.", r.kind.noun, state.ID.ValueString()))
+		changed := []struct {
+			name string
+			yes  bool
+		}{
+			{"title", known(plan.Title) && !plan.Title.Equal(state.Title)},
+			{"description", known(plan.Description) && !plan.Description.Equal(state.Description)},
+			{"regexp_for_validation", known(plan.RegexpForValidation) && !plan.RegexpForValidation.Equal(state.RegexpForValidation)},
+			{"tag", known(plan.Tag) && !plan.Tag.Equal(state.Tag)},
+			{"custom_field_options", fieldOptionsChanged(plan.CustomFieldOptions, state.CustomFieldOptions)},
+			{"relationship_filter", known(plan.RelationshipFilter) && !plan.RelationshipFilter.Equal(state.RelationshipFilter)},
+		}
+		for _, c := range changed {
+			if c.yes {
+				resp.Diagnostics.AddAttributeError(path.Root(c.name), "System fields can't be changed",
+					fmt.Sprintf("%s %s is a system field: Zendesk only allows changing active.", r.kind.noun, state.ID.ValueString()))
+			}
 		}
 	}
 	opts, removed := fieldPlanOptions(plan.CustomFieldOptions, state.CustomFieldOptions, false)

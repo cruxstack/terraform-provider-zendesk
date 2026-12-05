@@ -116,6 +116,11 @@ func (d *groupDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 		addAPIError(&resp.Diagnostics, fmt.Sprintf("Reading group %s failed", id), err)
 		return
 	}
+	if g.Deleted {
+		resp.Diagnostics.AddError(fmt.Sprintf("Group %s is deleted", id), "Zendesk keeps deleted groups for reporting, "+
+			"but they can't be used.")
+		return
+	}
 	m = groupDataModel{
 		ID:          types.StringValue(zendesk.ID(g.ID)),
 		Name:        types.StringValue(g.Name),

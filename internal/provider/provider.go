@@ -34,7 +34,10 @@ const (
 	EnvMaxRequestsPerMinute = "ZENDESK_MAX_REQUESTS_PER_MINUTE"
 )
 
-const defaultTokenLifetime = 1800
+const (
+	defaultTokenLifetime = 1800
+	defaultScope         = "read write"
+)
 
 var (
 	_ provider.Provider                     = &Provider{}
@@ -60,6 +63,7 @@ type providerModel struct {
 	ClientID             types.String `tfsdk:"client_id"`
 	ClientSecret         types.String `tfsdk:"client_secret"`
 	TokenLifetime        types.Int64  `tfsdk:"token_lifetime"`
+	Scope                types.String `tfsdk:"scope"`
 	MaxRequestsPerMinute types.Int64  `tfsdk:"max_requests_per_minute"`
 }
 
@@ -107,6 +111,13 @@ func (p *Provider) Schema(_ context.Context, _ provider.SchemaRequest, resp *pro
 					"that never expire.", defaultTokenLifetime),
 				Validators: []validator.Int64{int64validator.Between(300, 172800)},
 			},
+			"scope": schema.StringAttribute{
+				Optional: true,
+				MarkdownDescription: "Space-separated OAuth scopes requested for tokens minted with client credentials. " +
+					"Defaults to `" + defaultScope + "`. Add `security:read` for the `zendesk_security_settings` and " +
+					"`zendesk_sso` data sources if `read` doesn't cover them. Not used with `access_token`.",
+				Validators: nonEmpty,
+			},
 			"max_requests_per_minute": schema.Int64Attribute{
 				Optional: true,
 				MarkdownDescription: "Most requests a minute this provider configuration sends. Defaults to a quarter of the " +
@@ -132,7 +143,7 @@ func (p *Provider) Configure(ctx context.Context, req provider.ConfigureRequest,
 	}
 	for name, v := range map[string]interface{ IsUnknown() bool }{
 		"subdomain": m.Subdomain, "access_token": m.AccessToken, "client_id": m.ClientID, "client_secret": m.ClientSecret,
-		"token_lifetime": m.TokenLifetime, "max_requests_per_minute": m.MaxRequestsPerMinute,
+		"token_lifetime": m.TokenLifetime, "scope": m.Scope, "max_requests_per_minute": m.MaxRequestsPerMinute,
 	} {
 		if v.IsUnknown() {
 			resp.Diagnostics.AddAttributeError(path.Root(name), "Unknown provider configuration",
@@ -147,12 +158,16 @@ func (p *Provider) Configure(ctx context.Context, req provider.ConfigureRequest,
 	cfg := zendesk.Config{
 		UserAgent:     fmt.Sprintf("terraform-provider-zendesk/%s (%s)", p.version, req.TerraformVersion),
 		TokenLifetime: defaultTokenLifetime * time.Second,
+		Scope:         defaultScope,
 	}
 	cfg.Subdomain = fromConfigOrEnv(m.Subdomain, EnvSubdomain)
 	cfg.AccessToken = fromConfigOrEnv(m.AccessToken, EnvAccessToken)
 	if cfg.AccessToken == "" {
 		cfg.ClientID = fromConfigOrEnv(m.ClientID, EnvClientID)
 		cfg.ClientSecret = fromConfigOrEnv(m.ClientSecret, EnvClientSecret)
+	}
+	if !m.Scope.IsNull() {
+		cfg.Scope = m.Scope.ValueString()
 	}
 	if !m.TokenLifetime.IsNull() {
 		cfg.TokenLifetime = time.Duration(m.TokenLifetime.ValueInt64()) * time.Second

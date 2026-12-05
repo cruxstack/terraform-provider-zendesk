@@ -40,11 +40,15 @@ var acctBrandAttrTypes = map[string]attr.Type{
 }
 
 func acctBrandValues(b zendesk.Brand) map[string]attr.Value {
+	host := acctStringOrEmpty(b.HostMapping)
+	if b.HostMappingHidden {
+		host = types.StringNull()
+	}
 	return map[string]attr.Value{
 		"id":                 types.StringValue(zendesk.ID(b.ID)),
 		"name":               types.StringValue(b.Name),
 		"subdomain":          types.StringValue(b.Subdomain),
-		"host_mapping":       acctStringOrEmpty(b.HostMapping),
+		"host_mapping":       host,
 		"brand_url":          types.StringValue(b.BrandURL),
 		"active":             types.BoolValue(b.Active),
 		"default":            types.BoolValue(b.Default),
@@ -220,8 +224,17 @@ func (d *brandsDataSource) Read(ctx context.Context, _ datasource.ReadRequest, r
 		addAPIError(&resp.Diagnostics, "Listing brands failed", err)
 		return
 	}
-	vals := make([]attr.Value, 0, len(brands))
-	for _, b := range brands {
+	// Zendesk sorts by name, but cursor pagination may order by ID.
+	sorted := append([]zendesk.Brand(nil), brands...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		a, b := strings.ToLower(sorted[i].Name), strings.ToLower(sorted[j].Name)
+		if a != b {
+			return a < b
+		}
+		return sorted[i].ID < sorted[j].ID
+	})
+	vals := make([]attr.Value, 0, len(sorted))
+	for _, b := range sorted {
 		if b.IsDeleted {
 			continue
 		}

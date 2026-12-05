@@ -68,6 +68,8 @@ func (m *customStatusModel) body(create bool) map[string]any {
 	body := map[string]any{"agent_label": m.AgentLabel.ValueString()}
 	if create {
 		body["status_category"] = m.StatusCategory.ValueString()
+		// Zendesk requires end_user_label on create.
+		body["end_user_label"] = m.AgentLabel.ValueString()
 	}
 	putString(body, "end_user_label", m.EndUserLabel)
 	putString(body, "description", m.Description)
@@ -335,8 +337,13 @@ func (r *customStatusResource) ImportState(ctx context.Context, req resource.Imp
 	if !requireClient(r.client, &resp.Diagnostics) {
 		return
 	}
-	id, err := resolveImportID(ctx, r.client, zendesk.CustomStatuses, req.ID, "zendesk_custom_status",
-		func(s zendesk.CustomStatus) string { return s.AgentLabel },
+	// A placeholder matches the label as configured; text matches the label
+	// agents see.
+	nameOf := func(s zendesk.CustomStatus) string { return s.AgentLabel }
+	if strings.Contains(req.ID, "{{") {
+		nameOf = acctStatusLabel
+	}
+	id, err := resolveImportID(ctx, r.client, zendesk.CustomStatuses, req.ID, "zendesk_custom_status", nameOf,
 		func(s zendesk.CustomStatus) string { return zendesk.ID(s.ID) })
 	if err != nil {
 		resp.Diagnostics.AddError("Importing zendesk_custom_status failed", explain(err))
