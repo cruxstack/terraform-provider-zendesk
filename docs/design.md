@@ -39,7 +39,8 @@ OAuth only, two modes in order of precedence:
    token from the authorization code flow with PKCE, minted outside
    Terraform.
 2. `client_id` and `client_secret`: the client credentials grant against
-   `https://<subdomain>.zendesk.com/oauth/tokens`, requesting `read write`.
+   `https://<subdomain>.zendesk.com/oauth/tokens`, requesting `read write`
+   unless `scope` says otherwise.
    `expires_in` is always sent (`token_lifetime`, default 1800 seconds),
    because clients created before 2026-04-30 otherwise mint tokens that never
    expire. Tokens are minted lazily, renewed a minute before expiry, and
@@ -124,50 +125,85 @@ from Zendesk.
 
 ## 8. Testing
 
-v0.1.0 shipped before the test suite so the registry submissions could
-start. Next:
+No test ever runs against a real Zendesk account. Everything runs against
+`internal/zendesk/fake`, an in-memory `httptest` fake of the endpoints the
+provider calls, written from Zendesk's documentation:
 
-- A local mock of the Zendesk API (`httptest`) that reproduces the behaviour
-  above: whole-array replacement, field option deletion, cursor and offset
-  pagination, system fields injected into forms, string and integer IDs,
-  rate-limit headers with default, sandbox and trial endpoint limits, and
-  injected 429, 503 and 409 responses and dropped connections.
-- Unit tests for the limiter and retry policy on an injectable clock: the
-  budget holds across concurrent operations, one 429 pauses every request, an
-  ambiguous create adopts rather than duplicates, and deadline errors are
-  clear.
-- Acceptance tests with `terraform-plugin-testing` against the mock, on
-  Terraform and OpenTofu: create, update, import, a no-op re-plan, and drift
-  after an out-of-band change, for every resource.
+- OAuth: bearer tokens with `read`, `write` and narrower scopes, and the
+  client credentials grant, including `expires_in` validation, expiry and
+  revocation.
+- Rate limits with Zendesk's headers: the account limit, endpoint limits
+  (`Zendesk-RateLimit-*`), and default, sandbox and trial profiles.
+  `UseExternal` spends the limit as other clients would.
+- Whole-array replacement, read-only fields, validation errors in each of
+  Zendesk's error shapes, cursor and offset pagination, integer and string
+  IDs, and seeded system objects (default group and brand, system fields
+  and statuses, the default trigger category).
+- Injected failures: `429`, `503`, `409` and server errors, with or without
+  `Retry-After`, a write that lands before the error, and dropped
+  connections.
+- Quirks: where Zendesk's documentation is silent, the fake follows the
+  most likely behaviour and a switch on `Quirks` turns on the alternative,
+  so tests cover both (section 9).
 
-No test ever runs against a real Zendesk account.
+Tests:
 
-## 9. Behaviour to confirm in the mock tests
+- Unit tests of the limiter and retry policy on an injectable clock, the
+  client against the fake (pauses, retries, token renewal, pagination,
+  snapshots, ambiguous creates), and pure conversion and validation logic.
+- Acceptance tests with `terraform-plugin-testing`, on Terraform and
+  OpenTofu, for every resource and data source: create, import by ID and
+  natural key, update, omitted attributes kept, `""` and `false` sent,
+  drift, recreate after an out-of-band delete, destroy strategies,
+  replacement and validation errors. Every step is followed by a re-plan
+  that must be empty.
 
-Choices made from Zendesk's documentation where it is silent. Each needs a
-test, and the mock needs to follow whatever the API does.
+`make test` runs the unit tests; `make testacc` adds the acceptance tests
+(`TF_ACC=1`; `TF_ACC_TERRAFORM_PATH` picks the CLI).
 
-- Fields: whether Zendesk keeps the order of options, conditions and child
-  fields; whether it lowercases option values; whether changing `title`
-  changes `title_in_portal`; whether `{}` clears `relationship_filter`.
-- Ticket forms: what `restricted_brand_ids` holds when `in_all_brands` is
-  true; system fields injected into `ticket_field_ids`; offset pagination of
-  the list.
-- Custom statuses: whether `end_user_label` is required on create and agent
-  labels are unique. Destroy deactivates, and creating a status that matches
-  an inactive one reactivates it.
-- Brands: removing a host mapping sends `null`; an all-digit subdomain is
-  imported as an ID.
-- Webhooks: PUT replaces the webhook and returns 204, so credentials are
-  re-sent only on create, when the authentication type changes, or when
-  `authentication_version` changes; whether `custom_headers: null` clears the
-  headers; whether `subscriptions` can change after creation; whether Zendesk
-  rewrites bodies; whether deleting a webhook a trigger uses fails.
-- Triggers: whether positions are per category and whether `update_many`
-  sets them literally; what happens to inactive triggers when their category
-  is deleted (active ones make the delete fail with
-  `TriggerCategoryNotEmpty`).
+## 9. Behaviour chosen where Zendesk is silent
+
+The default each resource is built for, and the quirk that tests the
+alternative.
+
+- Brands: deleted brands disappear (`BrandSoftDelete`: kept with
+  `is_deleted`); no host mapping is `null` (`BrandHostMappingEmpty`: `""`);
+  non-admins don't see `host_mapping`, so the known value is kept.
+- Custom statuses: `end_user_label` is required on create, so it defaults
+  to the agent label (`StatusEndUserLabelOptional`); agent labels are
+  unique among active statuses (`StatusUniqueAgentLabels`: all statuses).
+  Destroy deactivates; creating a status that matches an inactive one
+  reactivates it.
+- Security settings and SSO: `read` is enough (`SecurityScope`: they need
+  `security:read`, which `scope` can request with client credentials).
+- Users: `permission_set` filters by custom role; the provider filters
+  again in case Zendesk ignores it (`UsersIgnorePermissionSet`).
+- Fields: tags and option values are stored lowercase, so the provider
+  requires lowercase (`KeepTagCase`); `title_in_portal` follows `title`
+  until set on its own (`TitleInPortalIndependent`); `{}` is sent as
+  `null` to clear `relationship_filter` (`EmptyFilterKept`); user fields
+  of type `tagger` read back as `dropdown` (`KeepTaggerType`). Option order
+  is the display order, so a reorder outside Terraform is drift.
+- Ticket forms: `restricted_brand_ids` is empty while `in_all_brands` is
+  true (`AllBrandsListsBrands`); subject and description are prepended to
+  `ticket_field_ids` (`InjectAllSystemFields`, `AppendSystemFields`);
+  conditions come back in the order sent (`SortFormConditions`: sorted,
+  and the provider keeps the configured order when the set is unchanged).
+- Webhooks: PUT replaces the webhook and returns `204`, so credentials are
+  re-sent only on create, a type change or an `authentication_version`
+  change; `custom_headers` is sent as `{}` to clear it
+  (`WebhookNullHeadersIgnored`); subscriptions can change
+  (`WebhookSubscriptionsFixed`); deleting a webhook a trigger uses fails
+  (`WebhookDeleteInUseAllowed`).
+- Trigger categories: deleting one with active triggers fails with
+  `TriggerCategoryNotEmpty`, and its inactive triggers are deleted with it
+  (`CategoryDeleteMovesInactive`); categories may be off for the account
+  (`CategoriesDisabled`) or limited (`CategoryLimit`).
+- Triggers: positions are per category and `update_many` sets them
+  literally (`TriggerPositionsGlobal`, `TriggerPositionsInserted`); values
+  come back as sent (`TriggerNumericValues`, `TriggerArraysUnwrapped`,
+  `TriggerWebhookBodyRewritten`, `TriggerListOmitsCategoryID`).
 - `zendesk_trigger_order` reads and then writes positions; the two steps
-  aren't atomic against concurrent trigger writes in the same run.
-- Security settings and SSO are documented under the `security:read` scope,
-  which `read` may not cover.
+  aren't atomic against concurrent trigger writes in the same run. A
+  trigger created meanwhile lands after the listed ones; a collision is
+  reported and the next apply fixes it.

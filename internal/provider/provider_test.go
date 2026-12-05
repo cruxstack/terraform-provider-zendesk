@@ -64,6 +64,26 @@ provider "zendesk" {
 	})
 }
 
+func TestAccProvider_clientCredentialsScope(t *testing.T) {
+	e := newTestEnv(t)
+	e.Fake.Quirks.Accounts.SecurityScope = true
+	e.test(resource.TestCase{
+		Steps: []resource.TestStep{{
+			Config: fmt.Sprintf(`
+provider "zendesk" {
+  subdomain     = %q
+  client_id     = %q
+  client_secret = %q
+  scope         = "read write security:read"
+}
+
+data "zendesk_security_settings" "this" {}
+`, fake.Subdomain, fake.ClientID, fake.ClientSecret),
+			Check: resource.TestCheckResourceAttr("data.zendesk_security_settings.this", "id", fake.Subdomain),
+		}},
+	})
+}
+
 func TestAccProvider_environment(t *testing.T) {
 	e := newTestEnv(t)
 	t.Setenv(EnvSubdomain, fake.Subdomain)

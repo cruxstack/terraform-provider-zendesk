@@ -21,7 +21,8 @@ var (
 
 const acctSecurityHint = "Only admins can read security settings and SSO configurations. Zendesk documents them " +
 	"under the `security:read` OAuth scope, and `read` may not include it: if the credential is an admin's, use an " +
-	"`access_token` granted `security:read` as well as `read` (the client credentials grant requests only `read write`)."
+	"`access_token` granted `security:read` as well as `read`, or with client credentials add `security:read` to the " +
+	"provider's `scope`."
 
 // acctAttrTypes derives the object type of nested attributes from their
 // schema, so the two can't drift apart.

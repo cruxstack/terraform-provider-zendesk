@@ -8,6 +8,41 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- `scope` provider attribute: the OAuth scopes requested with client
+  credentials (default `read write`).
+- Unit and acceptance tests for every resource and data source, against a
+  local mock of the Zendesk API, on Terraform and OpenTofu.
+
+### Fixed
+
+- `zendesk_brand`: a credential that isn't an admin's no longer clears the
+  brand's host mapping on update. Brands with an all-digit subdomain can be
+  imported by subdomain.
+- `zendesk_brands` is sorted by name, as documented.
+- `zendesk_custom_status`: creating a status without `end_user_label` no
+  longer fails; it defaults to the agent label. Import by a dynamic content
+  placeholder works.
+- `zendesk_ticket_field`, `zendesk_user_field`, `zendesk_organization_field`:
+  option values and checkbox tags must be lowercase, as Zendesk stores them,
+  instead of failing after apply. `relationship_filter = "{}"` clears the
+  filter. `title_in_portal` is planned as unknown when it followed a changed
+  `title`. System user and organization fields refuse changes other than
+  `active` at plan time.
+- `zendesk_ticket_form`: no diff when Zendesk returns conditions in another
+  order, or every brand for a form in all brands; `restricted_brand_ids`
+  with `in_all_brands = true` fails validation.
+- `zendesk_webhook`: `custom_headers = {}` clears the headers.
+- `zendesk_trigger`, `zendesk_webhook`: values unknown at plan time no
+  longer fail validation as conflicting.
+- `zendesk_group` and `zendesk_ticket_field` data sources: a deleted group
+  is no longer returned by ID, and an all-digit title is a title.
+- `zendesk_users` filters by custom role even if Zendesk ignores the
+  filter.
+- The request budget's deadline check used the limiter's clock instead of
+  the real time.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added
