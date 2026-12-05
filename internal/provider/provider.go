@@ -230,6 +230,8 @@ func (p *Provider) Resources(context.Context) []func() resource.Resource {
 		accountResources(),
 		fieldResources(),
 		ruleResources(),
+		viewResources(),
+		contentResources(),
 	} {
 		out = append(out, group...)
 	}
@@ -243,6 +245,8 @@ func (p *Provider) DataSources(context.Context) []func() datasource.DataSource {
 		accountDataSources(),
 		fieldDataSources(),
 		ruleDataSources(),
+		viewDataSources(),
+		contentDataSources(),
 	} {
 		out = append(out, group...)
 	}
