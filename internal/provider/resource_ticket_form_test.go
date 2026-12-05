@@ -5,12 +5,14 @@ package provider
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 
 	"github.com/cruxstack/terraform-provider-zendesk/internal/zendesk/fake"
 )
@@ -344,6 +346,19 @@ func TestAccTicketForm_brands(t *testing.T) {
 						Config: cfg(`  in_all_brands = false`),
 						Check:  e.fakeEquals("ticket_forms", &id, "in_all_brands", false),
 					},
+					{
+						Config: cfg(`  in_all_brands = true`),
+						Check:  e.fakeEquals("ticket_forms", &id, "in_all_brands", true),
+					},
+					{
+						// Brands without in_all_brands limit the form to them.
+						Config: cfg(fmt.Sprintf(`  restricted_brand_ids = [%q]`, b)),
+						Check: resource.ComposeAggregateTestCheckFunc(
+							resource.TestCheckResourceAttr("zendesk_ticket_form.test", "in_all_brands", "false"),
+							resource.TestCheckResourceAttr("zendesk_ticket_form.test", "restricted_brand_ids.#", "1"),
+							e.fakeEquals("ticket_forms", &id, "in_all_brands", false),
+						),
+					},
 				},
 			})
 		})
@@ -497,4 +512,57 @@ resource "zendesk_ticket_form" "test" {
 	if n := strings.Count(fmt.Sprint(e.Fake.Objects("ticket_forms")), e.name("unknown")); n != 0 {
 		t.Errorf("a form was created")
 	}
+}
+
+// A failed ticket field list is reported, not read as a form without
+// system fields.
+func TestAccTicketForm_fieldListFails(t *testing.T) {
+	e := newTestEnv(t)
+	cfg := e.config(`
+resource "zendesk_ticket_form" "test" {
+  name = %q
+}`, e.name("listing"))
+	e.test(resource.TestCase{
+		Steps: []resource.TestStep{
+			{Config: cfg},
+			{
+				PreConfig: func() {
+					e.Fake.FailNext("GET /api/v2/ticket_fields", 1, fake.Failure{Status: http.StatusForbidden})
+				},
+				Config:      cfg,
+				ExpectError: fieldErr("Listing ticket fields failed"),
+			},
+			{Config: cfg},
+		},
+	})
+}
+
+// When required_on_statuses changes and is_required isn't configured,
+// is_required is left to Zendesk rather than copied from state.
+func TestAccTicketForm_requiredFlagsChangeTogether(t *testing.T) {
+	e := newTestEnv(t)
+	cfg := func(child string) string {
+		return e.config("%s", fieldFormFields(e)+fmt.Sprintf(`
+resource "zendesk_ticket_form" "test" {
+  name             = %q
+  ticket_field_ids = [zendesk_ticket_field.kind.id, zendesk_ticket_field.serial.id]
+  agent_conditions = [{
+    parent_field_id = zendesk_ticket_field.kind.id
+    value           = "hardware"
+    child_fields    = [%s]
+  }]
+}`, e.name("flags"), child))
+	}
+	e.test(resource.TestCase{
+		Steps: []resource.TestStep{
+			{Config: cfg(`{ id = zendesk_ticket_field.serial.id }`)},
+			{
+				Config: cfg(`{ id = zendesk_ticket_field.serial.id, required_on_statuses = { type = "ALL_STATUSES" } }`),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectUnknownValue("zendesk_ticket_form.test",
+						tfjsonpath.New("agent_conditions").AtSliceIndex(0).AtMapKey("child_fields").AtSliceIndex(0).AtMapKey("is_required"))},
+				},
+			},
+		},
+	})
 }

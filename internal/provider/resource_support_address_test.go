@@ -4,12 +4,18 @@
 package provider
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -252,6 +258,82 @@ resource "zendesk_support_address" "main" {
 				return fmt.Errorf("%d address deletes sent, want 0", n)
 			}
 			return nil
+		},
+	})
+}
+
+// Delete checks Zendesk, not the state, for whether the address is still
+// the default: another address may have taken it earlier in the apply.
+func TestAcctSupportAddressDeleteRechecksDefault(t *testing.T) {
+	ctx := context.Background()
+	e := newFakeEnv(t)
+	r := &acctSupportAddressResource{client: e.Client}
+	var sch fwresource.SchemaResponse
+	r.Schema(ctx, fwresource.SchemaRequest{}, &sch)
+	seeded := fake.IDString(fake.DefaultSupportAddressID)
+	del := func() diag.Diagnostics {
+		state := tfsdk.State{Schema: sch.Schema, Raw: tftypes.NewValue(sch.Schema.Type().TerraformType(ctx), nil)}
+		state.SetAttribute(ctx, path.Root("id"), seeded)
+		state.SetAttribute(ctx, path.Root("email"), "support@example.zendesk.com")
+		state.SetAttribute(ctx, path.Root("default"), true)
+		var resp fwresource.DeleteResponse
+		r.Delete(ctx, fwresource.DeleteRequest{State: state}, &resp)
+		return resp.Diagnostics
+	}
+	if d := del(); d.HasError() || d.WarningsCount() != 1 {
+		t.Fatalf("deleting the default: %v, want one warning", d)
+	}
+	if _, ok := e.Fake.Object("recipient_addresses", seeded); !ok {
+		t.Fatal("the default address was deleted")
+	}
+	other := e.Fake.Seed("recipient_addresses", fake.Object{"email": "next@example.com", "name": "", "default": true})
+	e.Fake.Mutate("recipient_addresses", seeded, func(o fake.Object) { o["default"] = false })
+	if d := del(); d.HasError() || d.WarningsCount() != 0 {
+		t.Fatalf("deleting the former default: %v", d)
+	}
+	if _, ok := e.Fake.Object("recipient_addresses", seeded); ok {
+		t.Fatalf("the former default wasn't deleted after %s took the default", other)
+	}
+	if d := del(); d.HasError() || d.WarningsCount() != 0 {
+		t.Fatalf("deleting an address that is gone: %v", d)
+	}
+}
+
+// An address updated after another takes the default doesn't take it back.
+func TestAccSupportAddress_updateKeepsNewDefault(t *testing.T) {
+	e := newTestEnv(t)
+	seeded := fake.IDString(fake.DefaultSupportAddressID)
+	email := e.name("next") + "@example.com"
+	var id string
+	cfg := func(name string, def bool) string {
+		return e.config(`
+import {
+  to = zendesk_support_address.main
+  id = "support@example.zendesk.com"
+}
+
+resource "zendesk_support_address" "main" {
+  email      = "support@example.zendesk.com"
+  name       = %q
+  depends_on = [zendesk_support_address.next]
+}
+
+resource "zendesk_support_address" "next" {
+  email   = %q
+  default = %t
+}`, name, email, def)
+	}
+	e.test(resource.TestCase{
+		Steps: []resource.TestStep{
+			{Config: cfg("Example", false), Check: captureID("zendesk_support_address.next", &id)},
+			{
+				Config: cfg("Renamed", true),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					e.fakeEquals("recipient_addresses", &id, "default", true),
+					e.fakeEquals("recipient_addresses", &seeded, "default", false),
+					e.fakeEquals("recipient_addresses", &seeded, "name", "Renamed"),
+				),
+			},
 		},
 	})
 }

@@ -21,11 +21,12 @@ import (
 
 // viewRequiredFields are the fields of which a view's all conditions must
 // test at least one.
-var viewRequiredFields = []string{"status", "type", "group_id", "assignee_id", "requester_id"}
+// custom_status_id is accepted too, for accounts with custom statuses.
+var viewRequiredFields = []string{"status", "type", "group_id", "assignee_id", "requester_id", "custom_status_id"}
 
 // viewTimeFields are time-based conditions, which views allow only in all.
 var viewTimeFields = map[string]bool{
-	"NEW": true, "OPEN": true, "PENDING": true, "SOLVED": true, "CLOSED": true, "assigned_at": true,
+	"NEW": true, "OPEN": true, "PENDING": true, "HOLD": true, "SOLVED": true, "CLOSED": true, "assigned_at": true,
 	"updated_at": true, "requester_updated_at": true, "assignee_updated_at": true, "due_date": true,
 	"until_due_date": true, "description_includes_word": true,
 }
@@ -72,7 +73,10 @@ func viewConditionList(desc string, required bool, validators ...validator.List)
 }
 
 // viewSameColumn reports whether two column names mean the same column.
-func viewSameColumn(a, b string) bool { return a == b || viewColumnAliases[a] == b }
+func viewSameColumn(a, b string) bool {
+	alias, ok := viewColumnAliases[a]
+	return a == b || (ok && alias == b)
+}
 
 // viewKeepColumn returns the prior form of a column name when Zendesk
 // returned an equivalent one.
@@ -221,7 +225,7 @@ func (viewAllValidator) ValidateList(_ context.Context, req validator.ListReques
 	}
 	resp.Diagnostics.AddAttributeError(req.Path, "Missing a required view condition",
 		"Zendesk requires at least one all condition that tests status, type, group_id, assignee_id or "+
-			"requester_id, such as { field = \"status\", operator = \"less_than\", value = \"solved\" }.")
+			"requester_id (custom_status_id counts too), such as { field = \"status\", operator = \"less_than\", value = \"solved\" }.")
 }
 
 // viewAnyValidator rejects time-based conditions in any, which Zendesk

@@ -253,6 +253,28 @@ resource "zendesk_brand" "test" {
 	})
 }
 
+// Zendesk lowercases the host mapping; the configured form is kept.
+func TestAccBrand_hostMappingCase(t *testing.T) {
+	e := newTestEnv(t)
+	sub := e.name("case")
+	var id string
+	e.test(resource.TestCase{
+		Steps: []resource.TestStep{{
+			Config: e.config(`
+resource "zendesk_brand" "test" {
+  name         = "Case"
+  subdomain    = %q
+  host_mapping = "Help.%s.Example.com"
+}`, sub, sub),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				captureID("zendesk_brand.test", &id),
+				resource.TestCheckResourceAttr("zendesk_brand.test", "host_mapping", "Help."+sub+".Example.com"),
+				e.fakeEquals("brands", &id, "host_mapping", "help."+sub+".example.com"),
+			),
+		}},
+	})
+}
+
 func TestAccBrand_defaultBrandOnlyLeavesState(t *testing.T) {
 	e := newTestEnv(t)
 	defaultID := fake.IDString(fake.DefaultBrandID)

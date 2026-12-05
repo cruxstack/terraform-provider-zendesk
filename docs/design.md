@@ -73,7 +73,7 @@ run (Terraform runs up to 10 at once).
   retried after `Retry-After`.
 - **Other 5xx and network errors:** GET, PUT, PATCH and DELETE are retried
   with backoff (30 second cap). A POST is not retried by the client: it is
-  marked ambiguous (see 5).
+  marked ambiguous (see 5), as is a POST cancelled or timed out in flight.
 - **409:** retried with backoff, at most 5 times.
 - **Deadlines.** All waiting is bounded by the operation's context deadline
   (resource `timeouts`, 10 minutes by default). A wait longer than the time
@@ -89,9 +89,10 @@ at DEBUG.
 - **Ambiguous creates.** Configuration objects have no idempotency keys.
   After an ambiguous POST, `createObject` lists the type and looks for objects
   matching the natural key that were created since the attempt began (with
-  two minutes' allowance for clock skew): one is adopted and updated to the
-  desired state, several fail with their IDs, none means the create is sent
-  once more.
+  two minutes' allowance for clock skew), leaving out objects this provider
+  process created or adopted for other resources: one is adopted and
+  updated to the desired state, several fail with their IDs, none means the
+  create is sent once more.
 - Whole arrays are always sent: trigger conditions and actions together,
   every field option (with its ID when the value matches, so it is updated in
   place), form field lists and conditions.
@@ -170,24 +171,31 @@ alternative.
 
 - Brands: deleted brands disappear (`BrandSoftDelete`: kept with
   `is_deleted`); no host mapping is `null` (`BrandHostMappingEmpty`: `""`);
-  non-admins don't see `host_mapping`, so the known value is kept.
+  non-admins don't see `host_mapping`, so the known value is kept; a host
+  mapping Zendesk lowercases or trims keeps its configured form.
 - Custom statuses: `end_user_label` is required on create, so it defaults
   to the agent label (`StatusEndUserLabelOptional`); agent labels are
   unique among active statuses (`StatusUniqueAgentLabels`: all statuses).
   Destroy deactivates; creating a status that matches an inactive one
-  reactivates it.
+  reactivates it. A new category replaces the status, and the plan warns
+  that the old one keeps its label.
 - Security settings and SSO: `read` is enough (`SecurityScope`: they need
   `security:read`, which `scope` can request with client credentials).
 - Users: `permission_set` filters by custom role; the provider filters
   again in case Zendesk ignores it (`UsersIgnorePermissionSet`).
 - Fields: tags and option values are stored lowercase, so the provider
   requires lowercase (`KeepTagCase`); `title_in_portal` follows `title`
-  until set on its own (`TitleInPortalIndependent`); `{}` is sent as
+  until set on its own (`TitleInPortalIndependent`), so it is sent with
+  every new title when known; a configured option `default` clears the
+  others'; `{}` is sent as
   `null` to clear `relationship_filter` (`EmptyFilterKept`); user fields
   of type `tagger` read back as `dropdown` (`KeepTaggerType`). Option order
   is the display order, so a reorder outside Terraform is drift.
 - Ticket forms: `restricted_brand_ids` is empty while `in_all_brands` is
-  true (`AllBrandsListsBrands`); subject and description are prepended to
+  true (`AllBrandsListsBrands`), and configuring brands without
+  `in_all_brands` plans it `false`; a child field's unconfigured
+  `is_required` or `required_on_statuses` is left to Zendesk when the other
+  changes; subject and description are prepended to
   `ticket_field_ids` (`InjectAllSystemFields`, `AppendSystemFields`);
   conditions come back in the order sent (`SortFormConditions`: sorted,
   and the provider keeps the configured order when the set is unchanged).
@@ -205,6 +213,8 @@ alternative.
   literally (`TriggerPositionsGlobal`, `TriggerPositionsInserted`); values
   come back as sent (`TriggerNumericValues`, `TriggerArraysUnwrapped`,
   `TriggerWebhookBodyRewritten`, `TriggerListOmitsCategoryID`).
+- `zendesk_trigger_order` and `zendesk_view_order` send every object from
+  the first one out of place, in order, since a move may renumber the rest.
 - `zendesk_trigger_order` reads and then writes positions; the two steps
   aren't atomic against concurrent trigger writes in the same run. A
   trigger created meanwhile lands after the listed ones; a collision is
@@ -238,7 +248,9 @@ alternative.
   Sunday midnight; time zones come back as sent (`ScheduleTimeZoneAliases`:
   aliases, kept in private state); touching intervals are compared merged
   (`ScheduleMergesIntervals`); holidays are synced through their own
-  endpoints (`HolidayOverlapRejected`, `ScheduleLimit`).
+  endpoints (`HolidayOverlapRejected`, `ScheduleLimit`), ordered so no
+  update overlaps a holiday that hasn't moved yet; holidays swapping dates
+  are deleted and created.
 - Dynamic content: variants are synced through their own endpoints; a new
   variant is active (`DynamicContentCreateIgnoresActive`); the placeholder
   follows the name (`DynamicContentPlaceholderFollowsName`); the feature
@@ -254,7 +266,10 @@ alternative.
   `RoleDeleteWithMembers` cover the other rules.
 - Support addresses: email is create-only and compared without case
   (`AddressEmailCaseKept`); a new address gets the default brand
-  (`AddressNoBrandDefault`); the default address can't be deleted.
+  (`AddressNoBrandDefault`); the default address can't be deleted, which
+  destroy checks in Zendesk, not state. An unconfigured `default` that is
+  true is planned unknown and not sent, since another address may take the
+  default in the same apply.
 - Account settings: create adopts the account's settings and destroy only
   leaves state. A setting Zendesk doesn't apply (for example outside the
   plan) fails the update; `SettingsStringBooleans`,

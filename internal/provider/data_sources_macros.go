@@ -175,7 +175,7 @@ func (d *macroDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	id := m.ID.ValueString()
 	if id == "" {
 		var err error
-		id, err = resolveImportID(ctx, d.client, zendesk.Macros, m.Title.ValueString(), "zendesk_macro",
+		id, err = lookupByName(ctx, d.client, zendesk.Macros, m.Title.ValueString(), "zendesk_macro",
 			func(m zendesk.Macro) string { return m.DisplayTitle() },
 			func(m zendesk.Macro) string { return zendesk.ID(m.ID) })
 		if err != nil {

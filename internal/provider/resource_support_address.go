@@ -14,7 +14,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -136,7 +135,7 @@ func (r *acctSupportAddressResource) Schema(ctx context.Context, _ resource.Sche
 					"the default from the current one. The account always has one, so changing `true` to `false` " +
 					"fails at plan time: make another address the default instead. Left as Zendesk has it when " +
 					"omitted; new addresses aren't the default.",
-				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+				PlanModifiers: []planmodifier.Bool{acctDefaultFromState{}},
 			},
 			"forwarding_status": status("Whether mail forwarding to Zendesk works: `unknown`, `waiting`, " +
 				"`verified` or `failed`. Zendesk addresses don't need forwarding."),
@@ -150,6 +149,28 @@ func (r *acctSupportAddressResource) Schema(ctx context.Context, _ resource.Sche
 		Blocks: map[string]schema.Block{
 			"timeouts": timeouts.Block(ctx, timeouts.Opts{Create: true, Read: true, Update: true, Delete: true}),
 		},
+	}
+}
+
+// acctDefaultFromState plans an unconfigured default as the state's false.
+// A true one stays unknown on update, and isn't sent, since another address
+// may take the default in the same apply.
+type acctDefaultFromState struct{}
+
+func (acctDefaultFromState) Description(context.Context) string {
+	return "Keeps a false default from state; a true one may change."
+}
+
+func (m acctDefaultFromState) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (acctDefaultFromState) PlanModifyBool(_ context.Context, req planmodifier.BoolRequest, resp *planmodifier.BoolResponse) {
+	if req.StateValue.IsNull() || !req.PlanValue.IsUnknown() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if !req.StateValue.ValueBool() {
+		resp.PlanValue = req.StateValue
 	}
 }
 
@@ -268,14 +289,23 @@ func (r *acctSupportAddressResource) Delete(ctx context.Context, req resource.De
 		return
 	}
 	id := state.ID.ValueString()
-	if state.Default.ValueBool() {
+	ctx, cancel := withTimeout(ctx, state.Timeouts.Delete, defaultTimeout, &resp.Diagnostics)
+	defer cancel()
+	// Another address may have taken the default since the refresh.
+	a, err := zendesk.Read[zendesk.SupportAddress](ctx, r.client, zendesk.SupportAddresses, id)
+	if zendesk.IsNotFound(err) {
+		return
+	}
+	if err != nil {
+		addAPIError(&resp.Diagnostics, fmt.Sprintf("Reading support address %s failed", id), err)
+		return
+	}
+	if a.Default {
 		resp.Diagnostics.AddWarning("The default support address was only removed from state",
 			fmt.Sprintf("Support address %s (%s) is the account's default, which Zendesk doesn't delete. Make another "+
 				"address the default first if it should be deleted.", id, state.Email.ValueString()))
 		return
 	}
-	ctx, cancel := withTimeout(ctx, state.Timeouts.Delete, defaultTimeout, &resp.Diagnostics)
-	defer cancel()
 	if err := zendesk.Delete(ctx, r.client, zendesk.SupportAddresses, id); err != nil {
 		addAPIError(&resp.Diagnostics, fmt.Sprintf("Deleting support address %s failed", id), err)
 	}

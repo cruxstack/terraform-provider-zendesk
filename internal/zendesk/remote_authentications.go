@@ -3,13 +3,15 @@
 
 package zendesk
 
+import "net/url"
+
 // RemoteAuthentications are the account's enterprise SSO configurations.
 var RemoteAuthentications = Collection{
 	Kind:     "remote_authentications",
 	ListPath: "/api/v2/remote_authentications",
 	ListKey:  "remote_authentications",
 	ItemKey:  "remote_authentication",
-	ItemPath: func(id string) string { return "/api/v2/remote_authentications/" + id },
+	ItemPath: func(id string) string { return "/api/v2/remote_authentications/" + url.PathEscape(id) },
 }
 
 // RemoteAuthentication is an SSO configuration. The masked secrets Zendesk

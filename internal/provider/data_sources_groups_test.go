@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/cruxstack/terraform-provider-zendesk/internal/zendesk/fake"
 )
@@ -19,6 +20,7 @@ func TestAccGroupDataSources(t *testing.T) {
 	gone := e.Fake.Seed("groups", fake.Object{"name": e.name("gone"), "description": "", "is_public": true, "default": false, "deleted": true})
 	e.Fake.Seed("groups", fake.Object{"name": e.name("twin"), "description": "", "is_public": true, "default": false, "deleted": false})
 	e.Fake.Seed("groups", fake.Object{"name": e.name("twin"), "description": "", "is_public": true, "default": false, "deleted": false})
+	var numeric string
 	e.test(resource.TestCase{
 		Steps: []resource.TestStep{
 			{
@@ -56,7 +58,7 @@ data "zendesk_groups" "all" {}
 			},
 			{
 				Config:      e.config(`data "zendesk_group" "x" { name = "nobody" }`),
-				ExpectError: regexp.MustCompile(`no zendesk_group has the ID or name "nobody"`),
+				ExpectError: regexp.MustCompile(`no zendesk_group is named "nobody"`),
 			},
 			{
 				Config:      e.config(`data "zendesk_group" "x" { id = %q }`, gone),
@@ -75,8 +77,14 @@ data "zendesk_group" "x" {
 				ExpectError: regexp.MustCompile(`(?s)These attributes cannot be configured together|Invalid Attribute Combination`),
 			},
 			{
-				// A valid last step, which the post-test destroy uses.
-				Config: e.config(`data "zendesk_groups" "all" {}`),
+				// A numeric name is a name, not an ID.
+				PreConfig: func() {
+					numeric = e.Fake.Seed("groups", fake.Object{"name": "2024", "description": "", "is_public": true, "default": false, "deleted": false})
+				},
+				Config: e.config(`data "zendesk_group" "numeric" { name = "2024" }`),
+				Check: func(s *terraform.State) error {
+					return resource.TestCheckResourceAttr("data.zendesk_group.numeric", "id", numeric)(s)
+				},
 			},
 		},
 	})

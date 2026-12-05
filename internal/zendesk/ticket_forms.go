@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"sort"
 )
 
@@ -17,7 +18,7 @@ var TicketForms = Collection{
 	ListPath: "/api/v2/ticket_forms",
 	ListKey:  "ticket_forms",
 	ItemKey:  "ticket_form",
-	ItemPath: func(id string) string { return "/api/v2/ticket_forms/" + id },
+	ItemPath: func(id string) string { return "/api/v2/ticket_forms/" + url.PathEscape(id) },
 }
 
 // TicketForm is a ticket form.

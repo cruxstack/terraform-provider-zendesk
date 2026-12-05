@@ -82,7 +82,7 @@ resource "zendesk_ticket_form" "technical_issue" {
 - `display_name` (String) The name end users see. Left as Zendesk has it when omitted; set `""` to clear it.
 - `end_user_conditions` (Attributes List) Conditions for end users in the help center: each shows child fields when a parent field has a value. Left as Zendesk has it when omitted; set `[]` to remove every condition. Every update sends the whole list. (see [below for nested schema](#nestedatt--end_user_conditions))
 - `end_user_visible` (Boolean) Whether end users can choose the form. Left as Zendesk has it when omitted.
-- `in_all_brands` (Boolean) Whether the form is available in every brand. Left as Zendesk has it when omitted.
+- `in_all_brands` (Boolean) Whether the form is available in every brand. Left as Zendesk has it when omitted, or `false` when `restricted_brand_ids` lists brands.
 - `restricted_brand_ids` (Set of String) The IDs of the brands the form is limited to when `in_all_brands` is `false`. Left as Zendesk has it when omitted. Empty while `in_all_brands` is `true`.
 - `ticket_field_ids` (List of String) The IDs of the form's ticket fields, in the order tickets show them. Left as Zendesk has it when omitted. Zendesk adds system fields (such as subject and description) to every form. They can be left out: when Zendesk's list, with the left-out system fields removed, matches this list in order, this list is kept in state and no change is planned. List system fields only to set their position.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))

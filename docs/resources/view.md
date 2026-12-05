@@ -80,7 +80,7 @@ resource "zendesk_view" "urgent_enterprise" {
 
 Required:
 
-- `all` (Attributes List) Conditions that must all be met (logical AND), in order. At least one must test `status`, `type`, `group_id`, `assignee_id` or `requester_id`. (see [below for nested schema](#nestedatt--conditions--all))
+- `all` (Attributes List) Conditions that must all be met (logical AND), in order. At least one must test `status`, `type`, `group_id`, `assignee_id` or `requester_id` (or `custom_status_id`). (see [below for nested schema](#nestedatt--conditions--all))
 
 Optional:
 

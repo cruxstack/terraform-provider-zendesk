@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 )
 
 // CustomRoles are custom agent roles, on Enterprise plans and above.
@@ -15,7 +16,7 @@ var CustomRoles = Collection{
 	ListPath: "/api/v2/custom_roles",
 	ListKey:  "custom_roles",
 	ItemKey:  "custom_role",
-	ItemPath: func(id string) string { return "/api/v2/custom_roles/" + id },
+	ItemPath: func(id string) string { return "/api/v2/custom_roles/" + url.PathEscape(id) },
 }
 
 // CustomRole is a custom agent role.

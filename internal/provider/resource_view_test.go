@@ -198,7 +198,7 @@ func TestAccView_drift(t *testing.T) {
 resource "zendesk_view" "test" {
   title      = %q
   conditions = { all = [{ field = "status", operator = "less_than", value = "solved" }] }
-  execution  = { columns = ["nice_id", "status"] }
+  execution  = { columns = ["nice_id", "status"], group_by = "status" }
 }`, title)
 	e.test(resource.TestCase{
 		Steps: []resource.TestStep{
@@ -223,6 +223,17 @@ resource "zendesk_view" "test" {
 					viewFakeJSON(e, "views", &id, "execution.columns", `["nice_id","status"]`),
 					viewFakeJSON(e, "views", &id, "restriction", `null`),
 				),
+			},
+			{
+				// Ungrouped in the UI.
+				PreConfig: func() {
+					e.Fake.Mutate("views", id, func(o fake.Object) { o["execution"].(map[string]any)["group_by"] = nil })
+				},
+				Config: cfg,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("zendesk_view.test", plancheck.ResourceActionUpdate)},
+				},
+				Check: viewFakeJSON(e, "views", &id, "execution.group_by", `"status"`),
 			},
 			{
 				PreConfig: func() { e.Fake.Remove("views", id) },
@@ -450,6 +461,7 @@ resource "zendesk_view" "test" {
 		{`conditions = { all = [] }`, `list must contain at least 1`},
 		{`conditions = { all = [{ field = "priority", operator = "is", value = "high" }] }`, `Missing a required view condition`},
 		{`conditions = { all = [{ field = "status", operator = "is", value = "open" }], any = [{ field = "NEW", operator = "greater_than", value = "24" }] }`, `Time-based condition in any`},
+		{`conditions = { all = [{ field = "status", operator = "is", value = "open" }], any = [{ field = "HOLD", operator = "greater_than", value = "24" }] }`, `Time-based condition in any`},
 		{`conditions = { all = [{ field = "status", operator = "is", value = "open" }, { field = "custom_fields_1", operator = "is", value = "x" }] }`, `Use custom_field_id for custom ticket fields`},
 		{okConditions + "\n  execution = { columns = [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\", \"i\", \"j\", \"k\"] }", `(?s)at least 1 elements and at most.*10 elements, got: 11`},
 		{okConditions + "\n  execution = { group_by = \"description\" }", `value must be none of`},
@@ -464,6 +476,13 @@ resource "zendesk_view" "test" {
 	for _, s := range steps {
 		ts = append(ts, resource.TestStep{Config: cfg(s.body), ExpectError: regexp.MustCompile(s.err)})
 	}
+	// custom_status_id meets the requirement, for accounts with custom
+	// statuses.
+	ts = append(ts, resource.TestStep{
+		Config:             cfg(`conditions = { all = [{ field = "custom_status_id", operator = "includes", values = ["1"] }] }`),
+		PlanOnly:           true,
+		ExpectNonEmptyPlan: true,
+	})
 	e.test(resource.TestCase{Steps: ts})
 }
 

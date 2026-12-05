@@ -25,11 +25,13 @@ var viewColumnTitles = map[string]string{
 var viewUngroupable = map[string]bool{"description": true, "subject": true, "submitter": true, "custom_status_id": true}
 
 // viewRequiredFields are the fields one all condition must test.
-var viewRequiredFields = map[string]bool{"status": true, "type": true, "group_id": true, "assignee_id": true, "requester_id": true}
+var viewRequiredFields = map[string]bool{
+	"status": true, "type": true, "group_id": true, "assignee_id": true, "requester_id": true, "custom_status_id": true,
+}
 
 // viewTimeFields are time-based conditions, allowed only in all.
 var viewTimeFields = map[string]bool{
-	"NEW": true, "OPEN": true, "PENDING": true, "SOLVED": true, "CLOSED": true, "assigned_at": true,
+	"NEW": true, "OPEN": true, "PENDING": true, "HOLD": true, "SOLVED": true, "CLOSED": true, "assigned_at": true,
 	"updated_at": true, "requester_updated_at": true, "assignee_updated_at": true, "due_date": true,
 	"until_due_date": true, "description_includes_word": true,
 }

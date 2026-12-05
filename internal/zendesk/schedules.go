@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 )
 
 // Schedules are business hours schedules. The list endpoint documents no
@@ -16,7 +17,7 @@ var Schedules = Collection{
 	ListPath: "/api/v2/business_hours/schedules",
 	ListKey:  "schedules",
 	ItemKey:  "schedule",
-	ItemPath: func(id string) string { return "/api/v2/business_hours/schedules/" + id },
+	ItemPath: func(id string) string { return "/api/v2/business_hours/schedules/" + url.PathEscape(id) },
 }
 
 // scheduleHolidaysKind serializes holiday writes; holidays have no snapshot.
@@ -105,7 +106,7 @@ func CreateHoliday(ctx context.Context, c *Client, scheduleID string, body map[s
 // UpdateHoliday changes a holiday.
 func UpdateHoliday(ctx context.Context, c *Client, scheduleID, holidayID string, body map[string]any) (*Holiday, error) {
 	var wrapper map[string]json.RawMessage
-	if err := c.Write(ctx, scheduleHolidaysKind, http.MethodPut, holidaysPath(scheduleID)+"/"+holidayID, map[string]any{"holiday": body}, &wrapper); err != nil {
+	if err := c.Write(ctx, scheduleHolidaysKind, http.MethodPut, holidaysPath(scheduleID)+"/"+url.PathEscape(holidayID), map[string]any{"holiday": body}, &wrapper); err != nil {
 		return nil, err
 	}
 	if len(wrapper) == 0 {
@@ -116,7 +117,7 @@ func UpdateHoliday(ctx context.Context, c *Client, scheduleID, holidayID string,
 
 // DeleteHoliday deletes a holiday. A 404 counts as success.
 func DeleteHoliday(ctx context.Context, c *Client, scheduleID, holidayID string) error {
-	err := c.Write(ctx, scheduleHolidaysKind, http.MethodDelete, holidaysPath(scheduleID)+"/"+holidayID, nil, nil)
+	err := c.Write(ctx, scheduleHolidaysKind, http.MethodDelete, holidaysPath(scheduleID)+"/"+url.PathEscape(holidayID), nil, nil)
 	if IsNotFound(err) {
 		return nil
 	}

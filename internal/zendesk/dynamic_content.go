@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 )
 
 // DynamicContentItems are dynamic content items. The list endpoint supports
@@ -16,7 +17,7 @@ var DynamicContentItems = Collection{
 	ListPath: "/api/v2/dynamic_content/items",
 	ListKey:  "items",
 	ItemKey:  "item",
-	ItemPath: func(id string) string { return "/api/v2/dynamic_content/items/" + id },
+	ItemPath: func(id string) string { return "/api/v2/dynamic_content/items/" + url.PathEscape(id) },
 	Cursor:   true,
 }
 
@@ -61,12 +62,12 @@ func CreateDynamicContentVariant(ctx context.Context, c *Client, itemID string, 
 // UpdateDynamicContentVariant changes a variant. Only the keys in body
 // change.
 func UpdateDynamicContentVariant(ctx context.Context, c *Client, itemID, variantID string, body map[string]any) error {
-	return c.Write(ctx, DynamicContentItems.Kind, http.MethodPut, variantsPath(itemID)+"/"+variantID, map[string]any{"variant": body}, nil)
+	return c.Write(ctx, DynamicContentItems.Kind, http.MethodPut, variantsPath(itemID)+"/"+url.PathEscape(variantID), map[string]any{"variant": body}, nil)
 }
 
 // DeleteDynamicContentVariant deletes a variant. A 404 counts as success.
 func DeleteDynamicContentVariant(ctx context.Context, c *Client, itemID, variantID string) error {
-	err := c.Write(ctx, DynamicContentItems.Kind, http.MethodDelete, variantsPath(itemID)+"/"+variantID, nil, nil)
+	err := c.Write(ctx, DynamicContentItems.Kind, http.MethodDelete, variantsPath(itemID)+"/"+url.PathEscape(variantID), nil, nil)
 	if IsNotFound(err) {
 		return nil
 	}

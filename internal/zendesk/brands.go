@@ -6,6 +6,7 @@ package zendesk
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 )
 
 // Brands are the account's customer-facing identities.
@@ -14,7 +15,7 @@ var Brands = Collection{
 	ListPath: "/api/v2/brands",
 	ListKey:  "brands",
 	ItemKey:  "brand",
-	ItemPath: func(id string) string { return "/api/v2/brands/" + id },
+	ItemPath: func(id string) string { return "/api/v2/brands/" + url.PathEscape(id) },
 	Cursor:   true,
 }
 

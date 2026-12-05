@@ -3,7 +3,10 @@
 
 package zendesk
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"net/url"
+)
 
 // TicketFields are system and custom ticket fields. The list endpoint
 // supports cursor pagination.
@@ -12,7 +15,7 @@ var TicketFields = Collection{
 	ListPath: "/api/v2/ticket_fields",
 	ListKey:  "ticket_fields",
 	ItemKey:  "ticket_field",
-	ItemPath: func(id string) string { return "/api/v2/ticket_fields/" + id },
+	ItemPath: func(id string) string { return "/api/v2/ticket_fields/" + url.PathEscape(id) },
 	Cursor:   true,
 }
 

@@ -115,12 +115,13 @@ type fieldFormInfo struct {
 	checkbox map[int64]bool
 }
 
-// fieldFormFieldInfo lists ticket fields. When they can't be listed, no
-// field counts as a system or checkbox field.
-func fieldFormFieldInfo(ctx context.Context, c *zendesk.Client) fieldFormInfo {
+// fieldFormFieldInfo lists ticket fields, to tell system and checkbox
+// fields apart. A failed list is an error in diags.
+func fieldFormFieldInfo(ctx context.Context, c *zendesk.Client, diags *diag.Diagnostics) fieldFormInfo {
 	info := fieldFormInfo{system: map[int64]bool{}, checkbox: map[int64]bool{}}
 	fields, err := zendesk.List[zendesk.TicketField](ctx, c, zendesk.TicketFields)
 	if err != nil {
+		addAPIError(diags, "Listing ticket fields failed", err)
 		return info
 	}
 	for _, f := range fields {
@@ -364,11 +365,18 @@ func fieldFormFillConditions(ctx context.Context, plan, state types.List) types.
 			na := make(map[string]attr.Value, len(ka))
 			for n, v := range ka {
 				na[n] = v
-				if (n == "is_required" || n == "required_on_statuses") && v.IsUnknown() {
-					if pv, ok := pa[n]; ok {
-						na[n] = pv
-						changed = true
-					}
+			}
+			// An unconfigured flag keeps its state, unless the other one
+			// changes: Zendesk may derive one from the other.
+			for _, pair := range [][2]string{{"is_required", "required_on_statuses"}, {"required_on_statuses", "is_required"}} {
+				n, other := pair[0], pair[1]
+				v, ov := ka[n], ka[other]
+				if v == nil || !v.IsUnknown() || (ov != nil && !ov.IsUnknown() && !ov.Equal(pa[other])) {
+					continue
+				}
+				if pv, ok := pa[n]; ok {
+					na[n] = pv
+					changed = true
 				}
 			}
 			newKids = append(newKids, types.ObjectValueMust(ko.AttributeTypes(ctx), na))
@@ -667,7 +675,7 @@ func (r *ticketFormResource) Schema(ctx context.Context, _ resource.SchemaReques
 			"end_user_visible": optBool("Whether end users can choose the form. Left as Zendesk has it when omitted."),
 			"active":           optBool("Whether the form is active. Left as Zendesk has it when omitted."),
 			"in_all_brands": optBool("Whether the form is available in every brand. Left as Zendesk has it when " +
-				"omitted."),
+				"omitted, or `false` when `restricted_brand_ids` lists brands."),
 			"restricted_brand_ids": schema.SetAttribute{
 				Optional:    true,
 				Computed:    true,
@@ -720,11 +728,22 @@ func (r *ticketFormResource) ValidateConfig(ctx context.Context, req resource.Va
 }
 
 func (r *ticketFormResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
-	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	// Brands configured without in_all_brands limit the form to them.
+	var cfgAll types.Bool
+	var cfgBrandIDs types.Set
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("in_all_brands"), &cfgAll)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("restricted_brand_ids"), &cfgBrandIDs)...)
+	if cfgAll.IsNull() && known(cfgBrandIDs) && len(cfgBrandIDs.Elements()) > 0 {
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("in_all_brands"), types.BoolValue(false))...)
+	}
+	if req.State.Raw.IsNull() || resp.Diagnostics.HasError() {
 		return
 	}
 	var plan, state ticketFormModel
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(resp.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -754,7 +773,10 @@ func (r *ticketFormResource) ModifyPlan(ctx context.Context, req resource.Modify
 	if known(plan.TicketFieldIDs) && known(state.TicketFieldIDs) && !plan.TicketFieldIDs.Equal(state.TicketFieldIDs) && r.client != nil {
 		var diags diag.Diagnostics
 		stateIDs := fieldIDsFromList(state.TicketFieldIDs, "ticket_field_ids", &diags)
-		info := fieldFormFieldInfo(ctx, r.client)
+		info := fieldFormFieldInfo(ctx, r.client, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 		if !diags.HasError() && fieldFormFieldIDs(stateIDs, plan.TicketFieldIDs, info.system).Equal(plan.TicketFieldIDs) {
 			resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("ticket_field_ids"), state.TicketFieldIDs)...)
 		}
@@ -773,7 +795,10 @@ func (r *ticketFormResource) Create(ctx context.Context, req resource.CreateRequ
 	ctx, cancel := withTimeout(ctx, plan.Timeouts.Create, defaultTimeout, &resp.Diagnostics)
 	defer cancel()
 
-	info := fieldFormFieldInfo(ctx, r.client)
+	info := fieldFormFieldInfo(ctx, r.client, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	body := plan.createBody(ctx, info, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
@@ -814,7 +839,11 @@ func (r *ticketFormResource) Read(ctx context.Context, req resource.ReadRequest,
 		resp.Diagnostics.AddError(fmt.Sprintf("Reading ticket form %s failed", id), fieldPlanHint(err, fieldFormPlanHint))
 		return
 	}
-	state.fromAPI(f, fieldFormFieldInfo(ctx, r.client))
+	info := fieldFormFieldInfo(ctx, r.client, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	state.fromAPI(f, info)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -832,7 +861,10 @@ func (r *ticketFormResource) Update(ctx context.Context, req resource.UpdateRequ
 	defer cancel()
 
 	id := state.ID.ValueString()
-	info := fieldFormFieldInfo(ctx, r.client)
+	info := fieldFormFieldInfo(ctx, r.client, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	body := plan.updateBody(ctx, &state, info, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return

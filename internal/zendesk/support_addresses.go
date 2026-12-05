@@ -6,6 +6,7 @@ package zendesk
 import (
 	"bytes"
 	"encoding/json"
+	"net/url"
 )
 
 // SupportAddresses are the email addresses that receive tickets, called
@@ -15,7 +16,7 @@ var SupportAddresses = Collection{
 	ListPath: "/api/v2/recipient_addresses",
 	ListKey:  "recipient_addresses",
 	ItemKey:  "recipient_address",
-	ItemPath: func(id string) string { return "/api/v2/recipient_addresses/" + id },
+	ItemPath: func(id string) string { return "/api/v2/recipient_addresses/" + url.PathEscape(id) },
 	Cursor:   true,
 }
 

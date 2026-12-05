@@ -70,7 +70,7 @@ func TestAccScheduleDataSource_notFoundAndAmbiguous(t *testing.T) {
 data "zendesk_schedule" "test" {
   name = "Nowhere"
 }`),
-				ExpectError: contentErr(`no zendesk_schedule has the ID or name "Nowhere"`),
+				ExpectError: contentErr(`no zendesk_schedule is named "Nowhere"`),
 			},
 			{
 				Config: e.config(`

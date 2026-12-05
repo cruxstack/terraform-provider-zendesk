@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
-	"github.com/hashicorp/terraform-plugin-framework-validators/providervalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -40,8 +39,7 @@ const (
 )
 
 var (
-	_ provider.Provider                     = &Provider{}
-	_ provider.ProviderWithConfigValidators = &Provider{}
+	_ provider.Provider = &Provider{}
 )
 
 // Provider is the zendesk provider.
@@ -127,12 +125,6 @@ func (p *Provider) Schema(_ context.Context, _ provider.SchemaRequest, resp *pro
 				Validators: []validator.Int64{int64validator.AtLeast(1)},
 			},
 		},
-	}
-}
-
-func (p *Provider) ConfigValidators(context.Context) []provider.ConfigValidator {
-	return []provider.ConfigValidator{
-		providervalidator.RequiredTogether(path.MatchRoot("client_id"), path.MatchRoot("client_secret")),
 	}
 }
 

@@ -130,6 +130,16 @@ func (c *Client) Snapshot(ctx context.Context, coll Collection) ([]json.RawMessa
 // Invalidate drops the list snapshot of kind.
 func (c *Client) Invalidate(kind string) { c.snapshots.Delete(kind) }
 
+// MarkCreated records that this client created or adopted an object, so
+// it is never adopted for another create.
+func (c *Client) MarkCreated(kind, id string) { c.created.Store(kind+"/"+id, true) }
+
+// Created reports whether this client created or adopted an object.
+func (c *Client) Created(kind, id string) bool {
+	_, ok := c.created.Load(kind + "/" + id)
+	return ok
+}
+
 // IDOf returns the "id" of a JSON object, as a string.
 func IDOf(raw json.RawMessage) string {
 	var o struct {

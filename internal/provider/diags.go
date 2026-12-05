@@ -45,15 +45,20 @@ func explain(err error) string {
 	case e.Kind == zendesk.KindRateLimited:
 		b.WriteString("Zendesk kept rate-limiting requests until the operation's timeout. Run apply again later, raise " +
 			"the resource's timeouts, or check which other clients use the account's limit.")
-	case e.Kind == zendesk.KindTimeout:
-		b.WriteString("The operation timed out. Raise the resource's timeouts and run apply again.")
+	case e.Ambiguous && e.Kind == zendesk.KindTimeout:
+		b.WriteString("The operation timed out or was cancelled before Zendesk answered, so the change may have " +
+			"been saved. Run plan again: if the object exists, import it.")
 	case e.Ambiguous:
 		b.WriteString("Zendesk failed without saying whether the change was saved. Run plan again: if the object " +
 			"exists, import it.")
+	case e.Kind == zendesk.KindTimeout:
+		b.WriteString("The operation timed out. Raise the resource's timeouts and run apply again.")
 	}
 	if b.Len() > 0 {
 		b.WriteString("\n\n")
 	}
-	b.WriteString(e.Error())
+	// err may add context to e, such as the objects an ambiguous create
+	// left behind.
+	b.WriteString(err.Error())
 	return b.String()
 }

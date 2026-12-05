@@ -187,7 +187,9 @@ type contentHolidayUpdate struct {
 // desired: holidays that already match are left alone, a holiday whose name
 // matches is updated in place, and the rest are deleted or created. Deletes
 // come first, then updates, then creates, so a moved holiday never
-// overlaps its old dates.
+// overlaps its old dates. Updates are ordered so none moves onto the dates
+// of a holiday that hasn't moved yet; those that can't be (two holidays
+// swapping dates) are deleted and created instead.
 func contentHolidayChanges(current []zendesk.Holiday, desired []contentHoliday) ([]int64, []contentHolidayUpdate, []contentHoliday) {
 	cur := append([]zendesk.Holiday(nil), current...)
 	sort.SliceStable(cur, func(i, j int) bool { return cur[i].StartDate < cur[j].StartDate })
@@ -223,12 +225,48 @@ func contentHolidayChanges(current []zendesk.Holiday, desired []contentHoliday) 
 		}
 	}
 	var deletes []int64
+	at := map[int64][2]string{}
 	for j, c := range cur {
-		if !used[j] {
+		if used[j] {
+			at[c.ID] = [2]string{c.StartDate, c.EndDate}
+		} else {
 			deletes = append(deletes, c.ID)
 		}
 	}
-	return deletes, updates, creates
+	var ordered []contentHolidayUpdate
+	pending := updates
+	for len(pending) > 0 {
+		next := -1
+		for i, u := range pending {
+			if !contentHolidayBlocked(at, u) {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			break
+		}
+		u := pending[next]
+		at[u.ID] = [2]string{u.To.StartDate, u.To.EndDate}
+		ordered = append(ordered, u)
+		pending = append(pending[:next:next], pending[next+1:]...)
+	}
+	for _, u := range pending {
+		deletes = append(deletes, u.ID)
+		creates = append(creates, u.To)
+	}
+	return deletes, ordered, creates
+}
+
+// contentHolidayBlocked reports whether u's new dates overlap another
+// holiday where it is now.
+func contentHolidayBlocked(at map[int64][2]string, u contentHolidayUpdate) bool {
+	for id, d := range at {
+		if id != u.ID && u.To.StartDate <= d[1] && d[0] <= u.To.EndDate {
+			return true
+		}
+	}
+	return false
 }
 
 // contentValidDate reports whether s is a calendar date as YYYY-MM-DD.

@@ -103,7 +103,7 @@ func (d *groupDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	id := m.ID.ValueString()
 	if id == "" {
 		var err error
-		id, err = resolveImportID(ctx, d.client, zendesk.Groups, m.Name.ValueString(), "zendesk_group",
+		id, err = lookupByName(ctx, d.client, zendesk.Groups, m.Name.ValueString(), "zendesk_group",
 			func(g zendesk.Group) string { return g.Name },
 			func(g zendesk.Group) string { return zendesk.ID(g.ID) })
 		if err != nil {
