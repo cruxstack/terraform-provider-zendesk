@@ -174,13 +174,11 @@ func (m *webhookModel) body(ctx context.Context, creds *webhookAuthModel, sendCr
 		body["subscriptions"] = subs
 	}
 	if known(m.CustomHeaders) {
+		// {} rather than null: Zendesk may leave headers sent as null as
+		// they are.
 		headers := map[string]string{}
 		diags.Append(m.CustomHeaders.ElementsAs(ctx, &headers, false)...)
-		if len(headers) == 0 {
-			body["custom_headers"] = nil
-		} else {
-			body["custom_headers"] = headers
-		}
+		body["custom_headers"] = headers
 	}
 	if m.Authentication != nil {
 		auth := map[string]any{
@@ -336,7 +334,7 @@ func (r *webhookResource) ValidateConfig(ctx context.Context, req resource.Valid
 	if auth != nil && known(auth.Type) {
 		allowed := ruleAuthCredentials[auth.Type.ValueString()]
 		for _, name := range ruleAuthCredentialNames {
-			if ruleIsSet(auth.credential(name)) && !ruleContains(allowed, name) {
+			if known(auth.credential(name)) && !ruleContains(allowed, name) {
 				resp.Diagnostics.AddAttributeError(path.Root("authentication").AtName(name), "Unexpected "+name,
 					fmt.Sprintf("%s isn't used with type = %q, which takes %s.", name, auth.Type.ValueString(),
 						strings.Join(allowed, " and ")))

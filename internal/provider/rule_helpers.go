@@ -140,7 +140,8 @@ func ruleJSONEqual(a, b string) bool {
 }
 
 // ruleIsSet reports whether a configuration value is present: unknown
-// counts, because it will be known later.
+// counts, because it will be known later. Conflicts are only reported
+// between known values, since an unknown value may turn out null.
 func ruleIsSet(v attr.Value) bool { return v != nil && !v.IsNull() }
 
 func ruleAttrString(attrs map[string]attr.Value, name string) types.String {
@@ -421,7 +422,7 @@ func (ruleConditionValidator) ValidateObject(_ context.Context, req validator.Ob
 func ruleCheckField(p path.Path, attrs map[string]attr.Value, resp *validator.ObjectResponse) {
 	field, cf := ruleAttrString(attrs, "field"), ruleAttrString(attrs, "custom_field_id")
 	switch {
-	case ruleIsSet(field) && ruleIsSet(cf):
+	case known(field) && known(cf):
 		resp.Diagnostics.AddAttributeError(p.AtName("custom_field_id"), "Conflicting field and custom_field_id",
 			"Set field for a standard field, or custom_field_id for a custom ticket field, not both.")
 	case !ruleIsSet(field) && !ruleIsSet(cf):
@@ -447,7 +448,7 @@ func ruleCheckField(p path.Path, attrs map[string]attr.Value, resp *validator.Ob
 }
 
 func ruleCheckValueExclusive(p path.Path, attrs map[string]attr.Value, resp *validator.ObjectResponse) {
-	if ruleIsSet(attrs["value"]) && ruleIsSet(attrs["values"]) {
+	if known(attrs["value"]) && known(attrs["values"]) {
 		resp.Diagnostics.AddAttributeError(p.AtName("values"), "Conflicting value and values",
 			"Set value for a single value or values for a list, not both. Use values when Zendesk stores a list.")
 	}
@@ -614,7 +615,7 @@ func (ruleActionValidator) ValidateObject(_ context.Context, req validator.Objec
 			resp.Diagnostics.AddAttributeError(req.Path.AtName("body"), "Missing body",
 				"A notification_webhook action needs body, the request body to send.")
 		}
-		if ruleIsSet(attrs["value"]) || ruleIsSet(attrs["values"]) {
+		if known(attrs["value"]) || known(attrs["values"]) {
 			resp.Diagnostics.AddAttributeError(req.Path.AtName("value"), "Use webhook_id and body",
 				"A notification_webhook action takes webhook_id and body instead of value or values. The provider "+
 					"sends them to Zendesk as value = [webhook_id, body].")
@@ -625,12 +626,12 @@ func (ruleActionValidator) ValidateObject(_ context.Context, req validator.Objec
 		name string
 		v    types.String
 	}{{"webhook_id", webhookID}, {"body", body}} {
-		if ruleIsSet(a.v) {
+		if known(a.v) {
 			resp.Diagnostics.AddAttributeError(req.Path.AtName(a.name), "Unexpected "+a.name,
 				a.name+" is only used with field = \"notification_webhook\".")
 		}
 	}
-	if shape, ok := ruleListValueFields[f]; ok && ruleIsSet(attrs["value"]) {
+	if shape, ok := ruleListValueFields[f]; ok && known(attrs["value"]) {
 		resp.Diagnostics.AddAttributeError(req.Path.AtName("value"), "Use values for "+f,
 			fmt.Sprintf("Zendesk stores the value of %s as a list: set values = %s instead of value.", f, shape))
 	}
