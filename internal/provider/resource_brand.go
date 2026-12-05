@@ -58,7 +58,11 @@ func (m *brandModel) fromAPI(b *zendesk.Brand) {
 	m.Subdomain = types.StringValue(b.Subdomain)
 	switch {
 	case !b.HostMappingHidden:
-		m.HostMapping = acctStringOrEmpty(b.HostMapping)
+		// Zendesk may lowercase and trim the host; keep the configured form.
+		api := acctStringOrEmpty(b.HostMapping)
+		if !known(m.HostMapping) || !strings.EqualFold(strings.TrimSpace(m.HostMapping.ValueString()), api.ValueString()) {
+			m.HostMapping = api
+		}
 	case m.HostMapping.IsUnknown():
 		// Only admins see host_mapping; otherwise keep the known value.
 		m.HostMapping = types.StringNull()
@@ -294,15 +298,7 @@ func (r *brandResource) ImportState(ctx context.Context, req resource.ImportStat
 	if !requireClient(r.client, &resp.Diagnostics) {
 		return
 	}
-	raw := strings.TrimSpace(req.ID)
-	if numericRE.MatchString(raw) {
-		// An all-digit subdomain matches when no brand has it as its ID.
-		if id, ok := acctBrandBySubdomain(ctx, r.client, raw); ok {
-			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), id)...)
-			return
-		}
-	}
-	id, err := resolveImportID(ctx, r.client, zendesk.Brands, raw, "zendesk_brand",
+	id, err := resolveImportID(ctx, r.client, zendesk.Brands, req.ID, "zendesk_brand",
 		func(b zendesk.Brand) string {
 			if b.IsDeleted {
 				return ""
@@ -315,26 +311,4 @@ func (r *brandResource) ImportState(ctx context.Context, req resource.ImportStat
 		return
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), id)...)
-}
-
-// acctBrandBySubdomain returns the ID of the one brand with an all-digit
-// subdomain, when no brand has that ID.
-func acctBrandBySubdomain(ctx context.Context, c *zendesk.Client, subdomain string) (string, bool) {
-	if _, err := zendesk.Find[zendesk.Brand](ctx, c, zendesk.Brands, subdomain); !zendesk.IsNotFound(err) {
-		return "", false
-	}
-	brands, err := zendesk.List[zendesk.Brand](ctx, c, zendesk.Brands)
-	if err != nil {
-		return "", false
-	}
-	var ids []string
-	for _, b := range brands {
-		if !b.IsDeleted && b.Subdomain == subdomain {
-			ids = append(ids, zendesk.ID(b.ID))
-		}
-	}
-	if len(ids) != 1 {
-		return "", false
-	}
-	return ids[0], true
 }

@@ -169,6 +169,12 @@ func (r *customStatusResource) ModifyPlan(ctx context.Context, req resource.Modi
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	if known(plan.StatusCategory) && !plan.StatusCategory.Equal(state.StatusCategory) && plan.AgentLabel.Equal(state.AgentLabel) {
+		resp.Diagnostics.AddAttributeWarning(path.Root("status_category"), "The old status keeps its label",
+			fmt.Sprintf("A new category replaces custom status %s, which Zendesk only deactivates and which keeps the "+
+				"label %q. If Zendesk refuses the label for the new status, change agent_label too.",
+				state.ID.ValueString(), state.AgentLabel.ValueString()))
+	}
 	if state.Default.ValueBool() && known(plan.Active) && !plan.Active.ValueBool() {
 		resp.Diagnostics.AddAttributeError(path.Root("active"), "Zendesk can't deactivate a default status",
 			fmt.Sprintf("Custom status %s is the default for the %q category, which is always active. Make another "+
@@ -244,6 +250,20 @@ func (r *customStatusResource) Create(ctx context.Context, req resource.CreateRe
 		}
 	}
 	if err != nil {
+		if zendesk.KindOf(err) == zendesk.KindInvalid {
+			var same []string
+			for _, o := range statuses {
+				if strings.EqualFold(acctStatusLabel(o), label) {
+					same = append(same, fmt.Sprintf("%d (%s, active %t)", o.ID, o.StatusCategory, o.Active))
+				}
+			}
+			if len(same) > 0 {
+				resp.Diagnostics.AddError(summary, fmt.Sprintf("Custom statuses %s already use the label %q, and "+
+					"Zendesk may require unique labels. Change agent_label, or import the existing status.\n\n%s",
+					strings.Join(same, ", "), label, explain(err)))
+				return
+			}
+		}
 		acctAddAPIError(&resp.Diagnostics, summary, err, acctCustomStatusHint)
 		return
 	}

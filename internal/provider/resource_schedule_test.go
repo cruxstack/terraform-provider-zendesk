@@ -369,6 +369,20 @@ resource "zendesk_schedule" "test" {
 					PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()},
 				},
 			},
+			{
+				// Both move later: A has to move before B takes 03-05.
+				Config: hcl(fmt.Sprintf(`
+    { name = "A", start_date = "%[1]d-03-06", end_date = "%[1]d-03-07" },
+    { name = "B", start_date = "%[1]d-03-03", end_date = "%[1]d-03-05" },`, y)),
+				Check: e.contentCheckHolidays(&id, fmt.Sprintf("A:%d-03-06:%d-03-07", y, y), fmt.Sprintf("B:%d-03-03:%d-03-05", y, y)),
+			},
+			{
+				// Swapped dates: neither can move first.
+				Config: hcl(fmt.Sprintf(`
+    { name = "A", start_date = "%[1]d-03-03", end_date = "%[1]d-03-05" },
+    { name = "B", start_date = "%[1]d-03-06", end_date = "%[1]d-03-07" },`, y)),
+				Check: e.contentCheckHolidays(&id, fmt.Sprintf("A:%d-03-03:%d-03-05", y, y), fmt.Sprintf("B:%d-03-06:%d-03-07", y, y)),
+			},
 		},
 	})
 }

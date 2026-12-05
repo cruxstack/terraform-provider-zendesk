@@ -142,6 +142,27 @@ func TestContentHolidayChanges(t *testing.T) {
 	}
 }
 
+func TestContentHolidayChangesNeverOverlap(t *testing.T) {
+	cur := []zendesk.Holiday{
+		{ID: 1, Name: "Thanksgiving", StartDate: "2027-11-25", EndDate: "2027-11-25"},
+		{ID: 2, Name: "Day after", StartDate: "2027-11-26", EndDate: "2027-11-26"},
+	}
+	// Both move a day later: the later holiday has to move first.
+	d, u, c := contentHolidayChanges(cur, []contentHoliday{
+		{"Thanksgiving", "2027-11-26", "2027-11-26"}, {"Day after", "2027-11-27", "2027-11-27"},
+	})
+	if len(d)+len(c) != 0 || len(u) != 2 || u[0].ID != 2 || u[1].ID != 1 {
+		t.Errorf("shift: deletes %v, updates %v, creates %v; want holiday 2 updated, then 1", d, u, c)
+	}
+	// Swapped dates can't be ordered, so both are deleted and created.
+	d, u, c = contentHolidayChanges(cur, []contentHoliday{
+		{"Thanksgiving", "2027-11-26", "2027-11-26"}, {"Day after", "2027-11-25", "2027-11-25"},
+	})
+	if len(u) != 0 || !reflect.DeepEqual(d, []int64{2, 1}) && !reflect.DeepEqual(d, []int64{1, 2}) || len(c) != 2 {
+		t.Errorf("swap: deletes %v, updates %v, creates %v; want both deleted and created", d, u, c)
+	}
+}
+
 func contentDescribeSteps(steps []contentVariantStep) string {
 	out := make([]string, len(steps))
 	for i, s := range steps {

@@ -134,7 +134,7 @@ func (d *scheduleDataSource) Read(ctx context.Context, req datasource.ReadReques
 	id := m.ID.ValueString()
 	if id == "" {
 		var err error
-		id, err = resolveImportID(ctx, d.client, zendesk.Schedules, m.Name.ValueString(), "zendesk_schedule",
+		id, err = lookupByName(ctx, d.client, zendesk.Schedules, m.Name.ValueString(), "zendesk_schedule",
 			func(s zendesk.Schedule) string { return s.Name },
 			func(s zendesk.Schedule) string { return zendesk.ID(s.ID) })
 		if err != nil {

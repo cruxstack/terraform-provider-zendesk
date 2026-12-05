@@ -3,7 +3,10 @@
 
 package zendesk
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"net/url"
+)
 
 // UserFields are custom user fields. The list endpoint supports cursor
 // pagination.
@@ -12,7 +15,7 @@ var UserFields = Collection{
 	ListPath: "/api/v2/user_fields",
 	ListKey:  "user_fields",
 	ItemKey:  "user_field",
-	ItemPath: func(id string) string { return "/api/v2/user_fields/" + id },
+	ItemPath: func(id string) string { return "/api/v2/user_fields/" + url.PathEscape(id) },
 	Cursor:   true,
 }
 

@@ -67,6 +67,36 @@ func TestCreateObject(t *testing.T) {
 			t.Fatalf("%d groups, want the old one and a new one", n)
 		}
 	})
+	t.Run("never adopts an object another create made", func(t *testing.T) {
+		e := newFakeEnv(t)
+		first, err := createGroup(e, "shared")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Fake.FailNext("POST /api/v2/groups", 1, fake.Failure{Status: http.StatusBadGateway})
+		second, err := createGroup(e, "shared")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first.ID == second.ID || groupsNamed(e, "shared") != 2 {
+			t.Fatalf("the second create adopted the first's group %d", first.ID)
+		}
+	})
+	t.Run("names the adopted object when updating it fails", func(t *testing.T) {
+		e := newFakeEnv(t)
+		e.Fake.FailNext("POST /api/v2/groups", 1, fake.Failure{Status: http.StatusBadGateway, Commit: true})
+		e.Fake.FailNext("PUT /api/v2/groups/{id}", 1, fake.Failure{Status: http.StatusForbidden})
+		_, err := createGroup(e, "half")
+		var id string
+		for _, g := range e.Fake.Objects("groups") {
+			if g["name"] == "half" {
+				id = fake.IDString(g["id"])
+			}
+		}
+		if err == nil || id == "" || !strings.Contains(explain(err), id) {
+			t.Fatalf("err = %v, want it to name group %s", err, id)
+		}
+	})
 	t.Run("fails with the candidates when several match", func(t *testing.T) {
 		e := newFakeEnv(t)
 		a := e.Fake.Seed("groups", fake.Object{"name": "twin", "deleted": false})
@@ -120,5 +150,14 @@ func TestResolveImportID(t *testing.T) {
 	}
 	if _, err := resolve("nobody"); err == nil || !strings.Contains(err.Error(), "no zendesk_group") {
 		t.Fatalf("unknown name: err = %v", err)
+	}
+	// A number names an object when no object has it as its ID.
+	numeric := e.Fake.Seed("groups", fake.Object{"name": "2024", "deleted": false})
+	e.Client.Invalidate(zendesk.Groups.Kind)
+	if got, err := resolve("2024"); err != nil || got != numeric {
+		t.Fatalf("numeric name: %q, %v; want %q", got, err, numeric)
+	}
+	if got, err := resolve(numeric); err != nil || got != numeric {
+		t.Fatalf("numeric ID: %q, %v; want %q", got, err, numeric)
 	}
 }

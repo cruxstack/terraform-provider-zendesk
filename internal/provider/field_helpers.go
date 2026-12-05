@@ -244,6 +244,13 @@ func fieldPlanOptions(plan, state types.List, ticket bool) (types.List, []string
 		}
 	}
 	opts := fieldOptionsFromList(plan)
+	// A configured default takes it from the others, whatever state says.
+	newDefault := false
+	for _, o := range opts {
+		if known(o.Default) && o.Default.ValueBool() {
+			newDefault = true
+		}
+	}
 	kept := map[string]bool{}
 	allKnown := true
 	for i, o := range opts {
@@ -261,6 +268,9 @@ func fieldPlanOptions(plan, state types.List, ticket bool) (types.List, []string
 		opts[i].ID = p.ID
 		if o.Default.IsUnknown() {
 			opts[i].Default = p.Default
+			if newDefault {
+				opts[i].Default = types.BoolValue(false)
+			}
 		}
 		if o.AllowSolving.IsUnknown() {
 			opts[i].AllowSolving = p.AllowSolving

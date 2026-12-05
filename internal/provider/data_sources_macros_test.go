@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/cruxstack/terraform-provider-zendesk/internal/zendesk/fake"
 )
@@ -36,6 +37,7 @@ func TestAccMacroDataSources(t *testing.T) {
 			"restriction": nil, "actions": []any{fake.Object{"field": "status", "value": "open"}},
 		})
 	}
+	var numeric string
 	e.test(resource.TestCase{
 		Steps: []resource.TestStep{
 			{
@@ -83,7 +85,7 @@ data "zendesk_macros" "all" {}
 			},
 			{
 				Config:      e.config(`data "zendesk_macro" "x" { title = "nobody" }`),
-				ExpectError: regexp.MustCompile(`no zendesk_macro has the ID or name "nobody"`),
+				ExpectError: regexp.MustCompile(`no zendesk_macro is named "nobody"`),
 			},
 			{
 				Config:      e.config(`data "zendesk_macro" "x" { id = "1" }`),
@@ -98,8 +100,17 @@ data "zendesk_macro" "x" {
 				ExpectError: regexp.MustCompile(`(?s)These attributes cannot be configured together|Invalid Attribute Combination`),
 			},
 			{
-				// A valid last step, which the post-test destroy uses.
-				Config: e.config(`data "zendesk_macros" "all" {}`),
+				// A numeric title is a title, not an ID.
+				PreConfig: func() {
+					numeric = e.Fake.Seed("macros", fake.Object{
+						"title": "2024", "raw_title": "2024", "description": "", "active": true, "default": false,
+						"restriction": nil, "actions": []any{fake.Object{"field": "status", "value": "open"}},
+					})
+				},
+				Config: e.config(`data "zendesk_macro" "numeric" { title = "2024" }`),
+				Check: func(s *terraform.State) error {
+					return resource.TestCheckResourceAttr("data.zendesk_macro.numeric", "id", numeric)(s)
+				},
 			},
 		},
 	})

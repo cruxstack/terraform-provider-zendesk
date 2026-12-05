@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -457,4 +458,23 @@ func countStatus(calls []fake.Call, status int) int {
 		}
 	}
 	return n
+}
+
+func TestCancelledCreateIsAmbiguous(t *testing.T) {
+	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	t.Cleanup(hang.Close)
+	c, err := zendesk.New(zendesk.Config{Subdomain: fake.Subdomain, AccessToken: fake.AdminToken},
+		zendesk.WithBaseURL(hang.URL), zendesk.WithBackoff(fastBackoff), zendesk.WithLimiter(zendesk.NewLimiter(1_000_000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for method, want := range map[string]bool{http.MethodPost: true, http.MethodGet: false} {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		err := c.Do(ctx, method, "/api/v2/groups", nil, nil, nil)
+		cancel()
+		if zendesk.KindOf(err) != zendesk.KindTimeout || zendesk.IsAmbiguous(err) != want {
+			t.Errorf("%s cancelled in flight: err = %v, ambiguous = %t; want a timeout, ambiguous = %t",
+				method, err, zendesk.IsAmbiguous(err), want)
+		}
+	}
 }

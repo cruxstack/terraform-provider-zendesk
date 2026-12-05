@@ -145,6 +145,38 @@ resource "zendesk_ticket_field" "test" {
 	})
 }
 
+// A new title with title_in_portal kept at the old title: both are sent,
+// so Zendesk doesn't copy the new title into title_in_portal.
+func TestAccTicketField_titleChangeKeepsPortalTitle(t *testing.T) {
+	e := newTestEnv(t)
+	title := e.name("keep")
+	var id string
+	e.test(resource.TestCase{
+		Steps: []resource.TestStep{
+			{
+				Config: e.config(`
+resource "zendesk_ticket_field" "test" {
+  type  = "text"
+  title = %q
+}`, title),
+				Check: captureID("zendesk_ticket_field.test", &id),
+			},
+			{
+				Config: e.config(`
+resource "zendesk_ticket_field" "test" {
+  type            = "text"
+  title           = "%[1]s-renamed"
+  title_in_portal = %[1]q
+}`, title),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					e.fakeEquals("ticket_fields", &id, "title", title+"-renamed"),
+					e.fakeEquals("ticket_fields", &id, "title_in_portal", title),
+				),
+			},
+		},
+	})
+}
+
 func TestAccTicketField_options(t *testing.T) {
 	e := newTestEnv(t)
 	title := e.name("plan")
@@ -257,6 +289,51 @@ resource "zendesk_ticket_field" "test" {
 			},
 		},
 		CheckDestroy: fieldTicketFieldGone(e, &id),
+	})
+}
+
+// Moving the default to another option clears it on the old one.
+func TestAccTicketField_optionDefaultMoves(t *testing.T) {
+	e := newTestEnv(t)
+	title := e.name("default")
+	var id string
+	cfg := func(goldDefault, silverDefault string) string {
+		return e.config(`
+resource "zendesk_ticket_field" "test" {
+  type  = "tagger"
+  title = %q
+  custom_field_options = [
+    { name = "Gold", value = "gold"%s },
+    { name = "Silver", value = "silver"%s },
+  ]
+}`, title, goldDefault, silverDefault)
+	}
+	defaults := func() map[string]any {
+		out := map[string]any{}
+		o, _ := e.Fake.Object("ticket_fields", id)
+		for _, opt := range o["custom_field_options"].([]any) {
+			m := opt.(map[string]any)
+			out[fmt.Sprint(m["value"])] = m["default"]
+		}
+		return out
+	}
+	e.test(resource.TestCase{
+		Steps: []resource.TestStep{
+			{Config: cfg(", default = true", ""), Check: captureID("zendesk_ticket_field.test", &id)},
+			{
+				Config: cfg("", ", default = true"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("zendesk_ticket_field.test", "custom_field_options.0.default", "false"),
+					resource.TestCheckResourceAttr("zendesk_ticket_field.test", "custom_field_options.1.default", "true"),
+					func(*terraform.State) error {
+						if d := defaults(); d["gold"] != false || d["silver"] != true {
+							return fmt.Errorf("defaults in Zendesk: %v", d)
+						}
+						return nil
+					},
+				),
+			},
+		},
 	})
 }
 

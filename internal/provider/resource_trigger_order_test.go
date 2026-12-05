@@ -357,6 +357,56 @@ func TestTriggerOrderApply_positionModels(t *testing.T) {
 	}
 }
 
+// Every wanted order of four triggers holds, whichever way update_many sets
+// positions.
+func TestTriggerOrderApply_everyOrder(t *testing.T) {
+	for _, inserted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("inserted=%t", inserted), func(t *testing.T) {
+			e := newFakeEnv(t)
+			e.Fake.Quirks.Rules.TriggerPositionsInserted = inserted
+			cat := e.Fake.Seed("trigger_categories", fake.Object{"id": "7001", "name": "ordered", "position": int64(1)})
+			var ids []string
+			for i := 1; i <= 4; i++ {
+				ids = append(ids, ruleSeedTrigger(e, fmt.Sprintf("t%d", i), cat, int64(i), true))
+			}
+			tried := map[string]bool{}
+			for _, p := range rulePermutations(ids) {
+				for n := 1; n <= len(p); n++ {
+					want := p[:n]
+					if key := strings.Join(want, ","); tried[key] {
+						continue
+					} else {
+						tried[key] = true
+					}
+					for i, id := range ids {
+						e.Fake.Mutate("triggers", id, func(o fake.Object) { o["position"] = int64(i + 1) })
+					}
+					if diags := ruleRunOrder(e, cat, want...); diags.HasError() {
+						t.Fatalf("ordering %v: %v", want, diags)
+					}
+					if got := ruleFakeOrder(e, cat); !ruleHasPrefix(got, want) || len(got) != 4 {
+						t.Fatalf("after ordering %v the category is %v", want, got)
+					}
+				}
+			}
+		})
+	}
+}
+
+func rulePermutations(ids []string) [][]string {
+	if len(ids) <= 1 {
+		return [][]string{append([]string(nil), ids...)}
+	}
+	var out [][]string
+	for i := range ids {
+		rest := append(append([]string(nil), ids[:i]...), ids[i+1:]...)
+		for _, p := range rulePermutations(rest) {
+			out = append(out, append([]string{ids[i]}, p...))
+		}
+	}
+	return out
+}
+
 // update_many takes at most 100 triggers, so larger orders are chunked.
 func TestTriggerOrderApply_chunks(t *testing.T) {
 	for _, inserted := range []bool{false, true} {

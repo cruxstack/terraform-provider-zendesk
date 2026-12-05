@@ -63,6 +63,7 @@ type Client struct {
 
 	locks     sync.Map // write lock per object type
 	snapshots sync.Map // list snapshot per object type
+	created   sync.Map // "kind/id" of objects this client created
 }
 
 // Option changes how a client is built. Options are for tests.
@@ -175,10 +176,12 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		if err := c.limiter.Wait(ctx, route); err != nil {
 			return &Error{Method: method, Path: path, Kind: KindRateLimited, Err: err, Message: c.limiter.waitReason(route)}
 		}
-		resp, err := c.send(ctx, method, target, payload) //nolint:bodyclose // decode and errorFrom close it
+		resp, sent, err := c.send(ctx, method, target, payload) //nolint:bodyclose // decode and errorFrom close it
 		if err != nil {
 			if ctx.Err() != nil {
-				return &Error{Method: method, Path: path, Kind: KindTimeout, Err: err, Ambiguous: p.ambiguous}
+				// A create cancelled in flight may still have landed.
+				return &Error{Method: method, Path: path, Kind: KindTimeout, Err: err,
+					Ambiguous: p.ambiguous || (sent && !p.idempotent())}
 			}
 			var te *tokenError
 			if errors.As(err, &te) {
@@ -245,10 +248,12 @@ func (c *Client) sleepWithin(ctx context.Context, d time.Duration, last *Error) 
 	return nil
 }
 
-func (c *Client) send(ctx context.Context, method, target string, payload []byte) (*http.Response, error) {
+// send sends one attempt. sent reports whether the request was handed to
+// the HTTP client, so a failure may have reached Zendesk.
+func (c *Client) send(ctx context.Context, method, target string, payload []byte) (resp *http.Response, sent bool, err error) {
 	token, err := c.auth.token(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var rd io.Reader
 	if payload != nil {
@@ -256,7 +261,7 @@ func (c *Client) send(ctx context.Context, method, target string, payload []byte
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, rd)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if payload != nil {
@@ -268,12 +273,12 @@ func (c *Client) send(ctx context.Context, method, target string, payload []byte
 	start := time.Now()
 	logFields := map[string]any{"method": method, "url": redactQuery(target)}
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := c.http.Do(req)
+	resp, err = c.http.Do(req)
 	logFields["duration_ms"] = time.Since(start).Milliseconds()
 	if err != nil {
 		logFields["error"] = err.Error()
 		tflog.Debug(ctx, "Zendesk request failed", logFields)
-		return nil, err
+		return nil, true, err
 	}
 	logFields["status"] = resp.StatusCode
 	for _, h := range []string{"X-Rate-Limit", "X-Rate-Limit-Remaining", "Ratelimit-Reset", "X-Zendesk-Request-Id"} {
@@ -287,7 +292,7 @@ func (c *Client) send(ctx context.Context, method, target string, payload []byte
 		}
 	}
 	tflog.Debug(ctx, "Zendesk request", logFields)
-	return resp, nil
+	return resp, true, nil
 }
 
 func decode(resp *http.Response, out any) error {

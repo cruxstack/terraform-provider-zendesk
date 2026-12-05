@@ -3,6 +3,8 @@
 
 package zendesk
 
+import "net/url"
+
 // CustomStatuses are custom ticket statuses. The list isn't paginated and
 // includes inactive statuses.
 var CustomStatuses = Collection{
@@ -10,7 +12,7 @@ var CustomStatuses = Collection{
 	ListPath: "/api/v2/custom_statuses",
 	ListKey:  "custom_statuses",
 	ItemKey:  "custom_status",
-	ItemPath: func(id string) string { return "/api/v2/custom_statuses/" + id },
+	ItemPath: func(id string) string { return "/api/v2/custom_statuses/" + url.PathEscape(id) },
 }
 
 // CustomStatus is a custom ticket status. The Raw fields hold the dynamic

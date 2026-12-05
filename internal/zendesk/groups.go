@@ -11,7 +11,7 @@ var Groups = Collection{
 	ListPath: "/api/v2/groups",
 	ListKey:  "groups",
 	ItemKey:  "group",
-	ItemPath: func(id string) string { return "/api/v2/groups/" + id },
+	ItemPath: func(id string) string { return "/api/v2/groups/" + url.PathEscape(id) },
 	Query:    url.Values{"exclude_deleted": {"true"}},
 	Cursor:   true,
 }

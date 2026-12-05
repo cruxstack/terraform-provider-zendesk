@@ -310,7 +310,32 @@ resource "zendesk_custom_status" "test" {
   agent_label     = %q
   end_user_label  = "Open"
 }`, other),
-				ExpectError: regexp.MustCompile(`Agent label: has already been taken`),
+				ExpectError: regexp.MustCompile(`(?s)already use the label.*import the existing status.*Agent label: has already been taken`),
+			},
+		},
+	})
+}
+
+// A new category replaces the status; the old one keeps its label.
+func TestAccCustomStatus_categoryChangeWarns(t *testing.T) {
+	e := newTestEnv(t)
+	label := e.name("moving")
+	cfg := func(category string) string {
+		return e.config(`
+resource "zendesk_custom_status" "test" {
+  status_category = %q
+  agent_label     = %q
+  end_user_label  = "Moving"
+}`, category, label)
+	}
+	e.test(resource.TestCase{
+		Steps: []resource.TestStep{
+			{Config: cfg("open")},
+			{
+				Config: cfg("pending"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction("zendesk_custom_status.test", plancheck.ResourceActionDestroyBeforeCreate)},
+				},
 			},
 		},
 	})

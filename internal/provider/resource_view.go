@@ -187,7 +187,7 @@ func (r *viewResource) Schema(ctx context.Context, _ resource.SchemaRequest, res
 					"operators views support; `GET /api/v2/views/definitions` lists the account's.",
 				Attributes: map[string]schema.Attribute{
 					"all": viewConditionList("Conditions that must all be met (logical AND), in order. At least one "+
-						"must test `status`, `type`, `group_id`, `assignee_id` or `requester_id`.", true,
+						"must test `status`, `type`, `group_id`, `assignee_id` or `requester_id` (or `custom_status_id`).", true,
 						listvalidator.SizeAtLeast(1), viewAllValidator{}),
 					"any": viewConditionList("Conditions of which at least one must be met (logical OR), in order. "+
 						"Time-based conditions, such as `NEW` or `updated_at`, are only allowed in `all`.", false,

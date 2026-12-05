@@ -6,12 +6,16 @@ package provider
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
+	"github.com/cruxstack/terraform-provider-zendesk/internal/zendesk"
 	"github.com/cruxstack/terraform-provider-zendesk/internal/zendesk/fake"
 )
 
@@ -197,4 +201,66 @@ func TestAccViewOrder_errors(t *testing.T) {
 		ExpectError:   regexp.MustCompile(`The import ID must be "view_order"`),
 	})
 	e.test(resource.TestCase{Steps: ts})
+}
+
+// Every wanted order of the first four shared views holds, whichever way
+// update_many sets positions.
+func TestViewOrderApply_everyOrder(t *testing.T) {
+	for _, inserted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("inserted=%t", inserted), func(t *testing.T) {
+			e := newFakeEnv(t)
+			e.Fake.Quirks.Views.ViewPositionsInserted = inserted
+			r := &viewOrderResource{client: e.Client}
+			shared, _, err := viewSharedViews(e.ctx(), e.Client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := make(map[string]int64, len(shared))
+			var all []string
+			for _, v := range shared {
+				id := zendesk.ID(v.ID)
+				start[id] = v.Position
+				all = append(all, id)
+			}
+			if len(all) < 4 {
+				t.Fatalf("%d shared views, want at least 4", len(all))
+			}
+			tried := map[string]bool{}
+			for _, p := range rulePermutations(all[:4]) {
+				for n := 1; n <= len(p); n++ {
+					want := p[:n]
+					key := strings.Join(want, ",")
+					if tried[key] {
+						continue
+					}
+					tried[key] = true
+					for id, pos := range start {
+						e.Fake.Mutate("views", id, func(o fake.Object) { o["position"] = pos })
+					}
+					e.Client.Invalidate(zendesk.Views.Kind)
+					m := &viewOrderModel{}
+					for _, id := range want {
+						m.ViewIDs = append(m.ViewIDs, types.StringValue(id))
+					}
+					var diags diag.Diagnostics
+					r.apply(e.ctx(), m, &diags)
+					if diags.HasError() {
+						t.Fatalf("ordering %v: %v", want, diags)
+					}
+					e.Client.Invalidate(zendesk.Views.Kind)
+					after, _, err := viewSharedViews(e.ctx(), e.Client)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var got []string
+					for _, v := range after {
+						got = append(got, zendesk.ID(v.ID))
+					}
+					if !ruleHasPrefix(got, want) || len(got) != len(all) {
+						t.Fatalf("after ordering %v the views are %v", want, got)
+					}
+				}
+			}
+		})
+	}
 }

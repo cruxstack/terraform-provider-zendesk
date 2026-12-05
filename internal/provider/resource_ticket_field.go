@@ -135,6 +135,10 @@ func (m *ticketFieldModel) updateBody(state *ticketFieldModel) map[string]any {
 	fieldPutChangedString(body, "title", m.Title, state.Title)
 	fieldPutChangedString(body, "description", m.Description, state.Description)
 	fieldPutChangedString(body, "title_in_portal", m.TitleInPortal, state.TitleInPortal)
+	if _, ok := body["title"]; ok && known(m.TitleInPortal) {
+		// Zendesk may copy a new title into title_in_portal unless it is sent.
+		body["title_in_portal"] = m.TitleInPortal.ValueString()
+	}
 	fieldPutChangedString(body, "agent_description", m.AgentDescription, state.AgentDescription)
 	fieldPutChangedBool(body, "active", m.Active, state.Active)
 	fieldPutChangedBool(body, "required", m.Required, state.Required)

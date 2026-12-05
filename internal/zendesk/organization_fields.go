@@ -3,6 +3,8 @@
 
 package zendesk
 
+import "net/url"
+
 // OrganizationFields are custom organization fields. The list endpoint
 // supports cursor pagination.
 var OrganizationFields = Collection{
@@ -10,7 +12,7 @@ var OrganizationFields = Collection{
 	ListPath: "/api/v2/organization_fields",
 	ListKey:  "organization_fields",
 	ItemKey:  "organization_field",
-	ItemPath: func(id string) string { return "/api/v2/organization_fields/" + id },
+	ItemPath: func(id string) string { return "/api/v2/organization_fields/" + url.PathEscape(id) },
 	Cursor:   true,
 }
 

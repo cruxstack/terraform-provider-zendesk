@@ -96,6 +96,24 @@ func TestAccProvider_environment(t *testing.T) {
 	})
 }
 
+// One half of the client credentials in the config, the other in the
+// environment.
+func TestAccProvider_clientSecretFromEnvironment(t *testing.T) {
+	e := newTestEnv(t)
+	t.Setenv(EnvClientSecret, fake.ClientSecret)
+	e.test(resource.TestCase{
+		Steps: []resource.TestStep{{
+			Config: fmt.Sprintf(`
+provider "zendesk" {
+  subdomain = %q
+  client_id = %q
+}
+`, fake.Subdomain, fake.ClientID) + groupsLookup,
+			Check: resource.TestCheckResourceAttr("data.zendesk_group.support", "default", "true"),
+		}},
+	})
+}
+
 func TestAccProvider_accessTokenWinsOverClientCredentials(t *testing.T) {
 	e := newTestEnv(t)
 	e.test(resource.TestCase{

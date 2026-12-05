@@ -50,6 +50,39 @@ and this project adheres to
   filter.
 - The request budget's deadline check used the limiter's clock instead of
   the real time.
+- Provider: `client_id` in the configuration with `ZENDESK_CLIENT_SECRET` in
+  the environment (or the other way round) no longer fails validation.
+- A create retried after an unclear failure no longer adopts an object
+  another resource created in the same run, and a create cancelled or timed
+  out in flight is reported as possibly saved, with an import hint. Errors
+  keep the context of a failed adoption, including the object's ID.
+- Importing by an all-digit name works when no object has that ID; the
+  `zendesk_group`, `zendesk_macro` and `zendesk_schedule` data sources treat
+  an all-digit name or title as a name.
+- `zendesk_trigger_order`, `zendesk_view_order`: the order holds when
+  Zendesk moves an object and renumbers the rest on each position write.
+- `zendesk_brand`: a host mapping Zendesk lowercases or trims no longer
+  fails after apply.
+- `zendesk_custom_status`: a label Zendesk refuses names the statuses that
+  use it, and changing `status_category` warns that the old status keeps
+  its label.
+- `zendesk_ticket_field`: changing `title` while keeping `title_in_portal`
+  no longer fails after apply. Configuring `default = true` on one option
+  clears it on the others.
+- `zendesk_ticket_form`: `restricted_brand_ids` without `in_all_brands`
+  limits the form to those brands; a failed ticket field list is reported
+  instead of misreading system fields; a child field's unconfigured
+  `is_required` or `required_on_statuses` is no longer copied from state
+  when the other changes.
+- `zendesk_view`: a view ungrouped or unsorted outside Terraform is drift;
+  `custom_status_id` meets the required-condition rule, and `HOLD` is
+  rejected in `any` at plan time.
+- `zendesk_support_address`: destroying an address that stopped being the
+  default earlier in the apply deletes it, and an address losing the
+  default to another in the same apply no longer fails after apply.
+- `zendesk_schedule`: holiday updates that shift or swap dates no longer
+  fail when Zendesk refuses overlapping holidays.
+- Object IDs are escaped in request paths.
 
 ## [0.1.0] - 2026-12-04
 

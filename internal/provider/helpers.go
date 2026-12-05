@@ -123,24 +123,49 @@ func importHint(resourceType, id string) string {
 }
 
 // resolveImportID turns an import ID into an object ID. A numeric ID is
-// returned as is; anything else is matched against nameOf, exactly first
-// and then without case, and must match one object.
+// returned as is, unless no object has it and one object has it as its
+// name; anything else is matched against nameOf, exactly first and then
+// without case, and must match one object.
 func resolveImportID[T any](ctx context.Context, c *zendesk.Client, coll zendesk.Collection, raw, what string, nameOf, idOf func(T) string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if numericRE.MatchString(raw) {
+		if _, err := zendesk.Find[T](ctx, c, coll, raw); !zendesk.IsNotFound(err) {
+			return raw, nil
+		}
+		id, ok, err := findByName(ctx, c, coll, raw, what, nameOf, idOf)
+		if err != nil || ok {
+			return id, err
+		}
 		return raw, nil
 	}
-	items, err := zendesk.List[T](ctx, c, coll)
-	if err != nil {
-		return "", err
-	}
-	if id, ok, err := matchOne(items, raw, what, nameOf, idOf, true); ok || err != nil {
-		return id, err
-	}
-	if id, ok, err := matchOne(items, raw, what, nameOf, idOf, false); ok || err != nil {
+	id, ok, err := findByName(ctx, c, coll, raw, what, nameOf, idOf)
+	if err != nil || ok {
 		return id, err
 	}
 	return "", fmt.Errorf("no %s has the ID or name %q", what, raw)
+}
+
+// findByName returns the ID of the one object named name, matched exactly
+// and then without case. ok is false when none is.
+func findByName[T any](ctx context.Context, c *zendesk.Client, coll zendesk.Collection, name, what string, nameOf, idOf func(T) string) (string, bool, error) {
+	items, err := zendesk.List[T](ctx, c, coll)
+	if err != nil {
+		return "", false, err
+	}
+	if id, ok, err := matchOne(items, name, what, nameOf, idOf, true); ok || err != nil {
+		return id, ok, err
+	}
+	return matchOne(items, name, what, nameOf, idOf, false)
+}
+
+// lookupByName is findByName for data sources: a name with no match is an
+// error, and a numeric name is still a name.
+func lookupByName[T any](ctx context.Context, c *zendesk.Client, coll zendesk.Collection, name, what string, nameOf, idOf func(T) string) (string, error) {
+	id, ok, err := findByName(ctx, c, coll, name, what, nameOf, idOf)
+	if err == nil && !ok {
+		err = fmt.Errorf("no %s is named %q", what, name)
+	}
+	return id, err
 }
 
 func matchOne[T any](items []T, name, what string, nameOf, idOf func(T) string, exact bool) (string, bool, error) {
@@ -164,14 +189,16 @@ func matchOne[T any](items []T, name, what string, nameOf, idOf func(T) string, 
 // createObject creates an object. When the outcome of the request is
 // unknown (a server or network error after the request was sent), it looks
 // for the object the attempt may have made: one match created since the
-// attempt began is adopted and updated to body, several fail with their
-// IDs, and none means the create is sent again, once.
+// attempt began, and not created by another resource in this run, is
+// adopted and updated to body, several fail with their IDs, and none means
+// the create is sent again, once.
 func createObject[T any](ctx context.Context, c *zendesk.Client, coll zendesk.Collection, body map[string]any, match func(T) bool, createdAt, idOf func(T) string) (*T, error) {
 	started := time.Now().Add(-adoptWindow)
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		obj, err := zendesk.Create[T](ctx, c, coll, body)
 		if err == nil {
+			c.MarkCreated(coll.Kind, idOf(*obj))
 			return obj, nil
 		}
 		lastErr = err
@@ -185,7 +212,7 @@ func createObject[T any](ctx context.Context, c *zendesk.Client, coll zendesk.Co
 		}
 		var ids []string
 		for _, it := range items {
-			if !match(it) {
+			if !match(it) || c.Created(coll.Kind, idOf(it)) {
 				continue
 			}
 			if t, terr := time.Parse(time.RFC3339, createdAt(it)); terr == nil && t.Before(started) {
@@ -195,12 +222,14 @@ func createObject[T any](ctx context.Context, c *zendesk.Client, coll zendesk.Co
 		}
 		switch {
 		case len(ids) == 1:
+			c.MarkCreated(coll.Kind, ids[0])
 			updated, uerr := zendesk.Update[T](ctx, c, coll, ids[0], body)
-			if uerr != nil {
-				return nil, uerr
+			if uerr == nil && updated == nil {
+				updated, uerr = zendesk.Read[T](ctx, c, coll, ids[0])
 			}
-			if updated == nil {
-				return zendesk.Read[T](ctx, c, coll, ids[0])
+			if uerr != nil {
+				return nil, fmt.Errorf("the create may have made object %s, but updating it failed; import it to "+
+					"manage it: %w", ids[0], uerr)
 			}
 			return updated, nil
 		case len(ids) > 1:

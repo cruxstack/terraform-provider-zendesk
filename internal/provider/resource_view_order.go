@@ -177,14 +177,22 @@ func (r *viewOrderResource) apply(ctx context.Context, m *viewOrderModel, diags 
 		held[i] = v.Position
 	}
 	positions := viewOrderPositions(held)
-	var updates []map[string]any
+	first := -1
 	for i, v := range desired {
 		if v.Position != positions[i] {
-			updates = append(updates, map[string]any{"id": v.ID, "position": positions[i]})
+			first = i
+			break
 		}
 	}
-	if len(updates) == 0 {
+	if first < 0 {
 		return
+	}
+	// Every view from the first move on is sent, in order: when Zendesk
+	// moves a view and renumbers the rest, one that was in place may not be
+	// after earlier moves.
+	updates := make([]map[string]any, 0, len(desired)-first)
+	for i := first; i < len(desired); i++ {
+		updates = append(updates, map[string]any{"id": desired[i].ID, "position": positions[i]})
 	}
 	for start := 0; start < len(updates); start += zendesk.MaxViewsPerUpdateMany {
 		end := min(start+zendesk.MaxViewsPerUpdateMany, len(updates))
