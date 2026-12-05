@@ -168,7 +168,6 @@ type Server struct {
 	accounts accountsState
 	fields   fieldsState
 	rules    rulesState
-	views    viewsState
 	content  contentState
 }
 

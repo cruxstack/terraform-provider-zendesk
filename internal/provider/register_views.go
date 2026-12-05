@@ -9,9 +9,17 @@ import (
 )
 
 func viewResources() []func() resource.Resource {
-	return []func() resource.Resource{}
+	return []func() resource.Resource{
+		NewViewResource,
+		NewViewOrderResource,
+		NewSLAPolicyResource,
+		NewSLAPolicyOrderResource,
+	}
 }
 
 func viewDataSources() []func() datasource.DataSource {
-	return []func() datasource.DataSource{}
+	return []func() datasource.DataSource{
+		NewViewDataSource,
+		NewViewsDataSource,
+	}
 }

@@ -7,8 +7,9 @@ reference is generated from the schema into `docs/index.md`,
 ## 1. Goals
 
 - Manage Zendesk Support configuration that other configuration points at
-  (groups, brands, fields, forms, custom statuses, webhooks, trigger
-  categories and triggers) with Terraform and OpenTofu 1.11 and later.
+  (groups, brands, fields, forms, custom statuses, webhooks, business rules,
+  schedules, dynamic content, custom roles, support addresses and account
+  settings) with Terraform and OpenTofu 1.11 and later.
 - Be a good neighbour on a shared account: never starve the account's other
   API clients of rate limit.
 - Never wipe data by accident: Zendesk replaces arrays on update, and some
@@ -115,8 +116,9 @@ from Zendesk.
   objects are string attributes.
 - Create-only attributes (`type`, `key`, `status_category`, ...) force
   replacement.
-- Order is never managed on object resources. `zendesk_trigger_order` and
-  `zendesk_ticket_form_order` list IDs to put first, in order; other objects
+- Order is never managed on object resources. The `zendesk_*_order`
+  resources (triggers, views, SLA policies, ticket forms, and ticket, user
+  and organization fields) list IDs to put first, in order; other objects
   keep their relative order after them.
 - Destroy deletes, except where Zendesk can't: default and system objects are
   removed from state with a warning, and custom statuses are deactivated.
@@ -207,3 +209,54 @@ alternative.
   aren't atomic against concurrent trigger writes in the same run. A
   trigger created meanwhile lands after the listed ones; a collision is
   reported and the next apply fixes it.
+- Automations: conditions are sent as top-level `all` and `any`, as
+  Zendesk documents for automation writes; the plan checks for a
+  time-based condition and a ticket condition, and Zendesk's own
+  "nullifying" rule is reported with a hint. Values come back as sent
+  (`AutomationNumericValues`); default automations can't be deleted
+  (`AutomationDefaultsLocked`), so destroy only leaves state.
+- Macros: no restriction is `null`; `restriction = {}` asks for that
+  (`MacroRestrictionEmptyObject`: Zendesk returns `{}`); group
+  restrictions carry `ids` (`MacroRestrictionSingleID`: only `id`); lists
+  include actions (`MacroListOmitsActions`: the macro is read directly);
+  `MacroEmptyDescriptionNull` and `MacroBooleanValues` cover other
+  response forms.
+- Views: written as `all`, `any` and `output`, read as `conditions` and
+  `execution`. Write responses and lists are complete
+  (`ViewWriteResponseMinimal`, `ViewListOmitsDetails`: the view is read
+  again); conditions are always sent whole and `null` only clears a
+  restriction (`ViewAllClearsAny`, `ViewRestrictionOmittedClears`,
+  `ViewOutputReplaced`); `ViewColumnAliases`, `ViewExecutionObjectsOnly`
+  and `ConditionNumericValues` cover other response forms.
+  `zendesk_view_order` moves shared views only, within the positions they
+  hold (`ViewPositionsInserted`).
+- SLA policies: available on every plan (`SLAPlanGated`: 403 or 404);
+  metrics come back in the order sent (`SLAMetricsSorted`);
+  `zendesk_sla_policy_order` always sends every policy, in case Zendesk
+  requires it (`SLAReorderRequiresAll`).
+- Schedules: intervals are day and `HH:MM` times, stored as minutes from
+  Sunday midnight; time zones come back as sent (`ScheduleTimeZoneAliases`:
+  aliases, kept in private state); touching intervals are compared merged
+  (`ScheduleMergesIntervals`); holidays are synced through their own
+  endpoints (`HolidayOverlapRejected`, `ScheduleLimit`).
+- Dynamic content: variants are synced through their own endpoints; a new
+  variant is active (`DynamicContentCreateIgnoresActive`); the placeholder
+  follows the name (`DynamicContentPlaceholderFollowsName`); the feature
+  may be missing from the plan (`NoDynamicContent`) or need a narrower
+  scope (`DynamicContentScope`).
+- Field order: the reorder endpoints get every field, the listed ones
+  first; user and organization field reorders may move only the listed
+  IDs (`ProfileReorderPartial`).
+- Custom roles: an update sends the whole configuration, the current one
+  with configured permissions laid over it, which is right whether Zendesk
+  merges or replaces it (`RoleConfigurationReplaced`); system roles
+  (`role_type` other than 0) can't change; `RoleDuplicateNames` and
+  `RoleDeleteWithMembers` cover the other rules.
+- Support addresses: email is create-only and compared without case
+  (`AddressEmailCaseKept`); a new address gets the default brand
+  (`AddressNoBrandDefault`); the default address can't be deleted.
+- Account settings: create adopts the account's settings and destroy only
+  leaves state. A setting Zendesk doesn't apply (for example outside the
+  plan) fails the update; `SettingsStringBooleans`,
+  `SettingsTimeZoneIANA` and `SettingsColorsUppercased` cover response
+  forms.

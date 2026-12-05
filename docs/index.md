@@ -1,14 +1,16 @@
 ---
 page_title: "zendesk Provider"
 description: |-
-  Manage Zendesk Support configuration: groups, brands, fields, ticket forms, custom statuses, webhooks and triggers.
+  Manage Zendesk Support configuration: groups, brands, fields, forms, statuses, webhooks, business rules, schedules and more.
 ---
 
 # zendesk Provider
 
-Manages Zendesk Support configuration: agent groups, brands, ticket, user and organization fields, ticket forms and
-their order, custom ticket statuses, webhooks, trigger categories, and triggers and their order. Data sources read the
-account, admins and agents, custom roles, security settings, SSO and locales for audits.
+Manages Zendesk Support configuration: agent groups, brands, ticket, user and organization fields and their order,
+ticket forms and their order, custom ticket statuses, webhooks, trigger categories, triggers, automations, macros, views
+and SLA policies (with the order of triggers, views and SLA policies), schedules and holidays, dynamic content, custom
+roles, support addresses and account settings. Data sources read the account, admins and agents, custom roles, security
+settings, SSO, locales, macros, views and schedules.
 
 Works with Terraform and OpenTofu 1.11 and later.
 
@@ -18,8 +20,7 @@ Three rules hold for every resource:
   default. To clear a string, set it to `""`.
 - **Arrays are sent whole.** Zendesk replaces arrays on update, so trigger conditions and actions, field options and
   form field lists are always sent complete.
-- **Order is managed separately.** Object resources never set positions; `zendesk_trigger_order` and
-  `zendesk_ticket_form_order` do.
+- **Order is managed separately.** Object resources never set positions; the `zendesk_*_order` resources do.
 
 ## Example Usage
 
