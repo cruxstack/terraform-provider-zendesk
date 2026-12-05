@@ -55,6 +55,29 @@ type AccountQuirks struct {
 	NoCustomRoles bool
 	// UsersIgnorePermissionSet makes the user list ignore permission_set.
 	UsersIgnorePermissionSet bool
+	// RoleConfigurationReplaced makes a custom role update replace the
+	// whole configuration: writable permissions left out are reset to
+	// their defaults, instead of keeping their value.
+	RoleConfigurationReplaced bool
+	// RoleDuplicateNames lets custom roles share a name.
+	RoleDuplicateNames bool
+	// RoleDeleteWithMembers deletes a custom role that agents have,
+	// instead of refusing.
+	RoleDeleteWithMembers bool
+	// AddressEmailCaseKept keeps a support address's email as sent instead
+	// of lowercasing it.
+	AddressEmailCaseKept bool
+	// AddressNoBrandDefault leaves brand_id null when a support address is
+	// created without one, instead of using the default brand.
+	AddressNoBrandDefault bool
+	// SettingsStringBooleans sends every boolean account setting as the
+	// string "true" or "false".
+	SettingsStringBooleans bool
+	// SettingsTimeZoneIANA accepts IANA time zone names for the account's
+	// time zone and stores the matching Zendesk name.
+	SettingsTimeZoneIANA bool
+	// SettingsColorsUppercased stores branding colors uppercased.
+	SettingsColorsUppercased bool
 }
 
 // accountsState holds accounts data that doesn't fit a Store.
@@ -78,6 +101,9 @@ func (s *Server) registerAccounts() {
 
 	s.acctRegisterBrands()
 	s.acctRegisterStatuses()
+	s.acctRegisterRoles()
+	s.acctRegisterAddresses()
+	s.acctRegisterSettings()
 }
 
 // MutateAccountSettings changes the account settings out of band. The
@@ -225,19 +251,7 @@ func (s *Server) acctAdminSecurity(w http.ResponseWriter, r *http.Request) bool 
 }
 
 func (s *Server) acctGetSettings(w http.ResponseWriter, _ *http.Request) {
-	out := Clone(s.accounts.settings)
-	brands, _ := out["brands"].(map[string]any)
-	if brands == nil {
-		brands = Object{}
-		out["brands"] = brands
-	}
-	brands["default_brand_id"] = nil
-	for _, b := range s.Store("brands").All() {
-		if Bool(b["default"], false) && !Bool(b["is_deleted"], false) {
-			brands["default_brand_id"] = b["id"]
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"settings": out})
+	writeJSON(w, http.StatusOK, map[string]any{"settings": s.acctSettingsView()})
 }
 
 func (s *Server) acctGetSecurity(w http.ResponseWriter, r *http.Request) {

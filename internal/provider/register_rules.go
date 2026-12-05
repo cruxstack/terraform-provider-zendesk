@@ -14,9 +14,14 @@ func ruleResources() []func() resource.Resource {
 		NewTriggerCategoryResource,
 		NewTriggerResource,
 		NewTriggerOrderResource,
+		NewAutomationResource,
+		NewMacroResource,
 	}
 }
 
 func ruleDataSources() []func() datasource.DataSource {
-	return []func() datasource.DataSource{}
+	return []func() datasource.DataSource{
+		NewMacroDataSource,
+		NewMacrosDataSource,
+	}
 }

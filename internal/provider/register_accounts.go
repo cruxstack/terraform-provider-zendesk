@@ -10,8 +10,11 @@ import (
 
 func accountResources() []func() resource.Resource {
 	return []func() resource.Resource{
+		NewAccountSettingsResource,
 		NewBrandResource,
+		NewCustomRoleResource,
 		NewCustomStatusResource,
+		NewSupportAddressResource,
 	}
 }
 

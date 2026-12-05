@@ -126,6 +126,8 @@ type Quirks struct {
 	Accounts AccountQuirks
 	Fields   FieldQuirks
 	Rules    RuleQuirks
+	Views    ViewQuirks
+	Content  ContentQuirks
 }
 
 // Server is a running fake account.
@@ -166,6 +168,7 @@ type Server struct {
 	accounts accountsState
 	fields   fieldsState
 	rules    rulesState
+	content  contentState
 }
 
 type token struct {
@@ -200,6 +203,8 @@ func New() *Server {
 	s.registerAccounts()
 	s.registerFields()
 	s.registerRules()
+	s.registerViews()
+	s.registerContent()
 
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s

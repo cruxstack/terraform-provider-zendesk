@@ -75,8 +75,9 @@ func (p *Provider) Metadata(_ context.Context, _ provider.MetadataRequest, resp 
 func (p *Provider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	nonEmpty := []validator.String{stringvalidator.LengthAtLeast(1)}
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manage Zendesk Support configuration: groups, brands, ticket, user and organization fields, " +
-			"ticket forms, custom ticket statuses, webhooks and triggers. Authenticates with OAuth only.",
+		MarkdownDescription: "Manage Zendesk Support configuration: groups, brands, fields, ticket forms, custom " +
+			"statuses, webhooks, business rules (triggers, automations, macros, views, SLA policies), schedules, dynamic " +
+			"content, custom roles, support addresses and account settings. Authenticates with OAuth only.",
 		Attributes: map[string]schema.Attribute{
 			"subdomain": schema.StringAttribute{
 				Optional: true,
@@ -230,6 +231,8 @@ func (p *Provider) Resources(context.Context) []func() resource.Resource {
 		accountResources(),
 		fieldResources(),
 		ruleResources(),
+		viewResources(),
+		contentResources(),
 	} {
 		out = append(out, group...)
 	}
@@ -243,6 +246,8 @@ func (p *Provider) DataSources(context.Context) []func() datasource.DataSource {
 		accountDataSources(),
 		fieldDataSources(),
 		ruleDataSources(),
+		viewDataSources(),
+		contentDataSources(),
 	} {
 		out = append(out, group...)
 	}

@@ -10,6 +10,14 @@ and this project adheres to
 
 ### Added
 
+- Resources: `zendesk_automation`, `zendesk_macro`, `zendesk_view`,
+  `zendesk_view_order`, `zendesk_sla_policy`, `zendesk_sla_policy_order`,
+  `zendesk_schedule` (with holidays), `zendesk_dynamic_content_item` (with
+  variants), `zendesk_ticket_field_order`, `zendesk_user_field_order`,
+  `zendesk_organization_field_order`, `zendesk_custom_role`,
+  `zendesk_support_address` and `zendesk_account_settings`.
+- Data sources: `zendesk_macro`, `zendesk_macros`, `zendesk_view`,
+  `zendesk_views`, `zendesk_schedule` and `zendesk_schedules`.
 - `scope` provider attribute: the OAuth scopes requested with client
   credentials (default `read write`).
 - Unit and acceptance tests for every resource and data source, against a
