@@ -43,6 +43,28 @@ type RuleQuirks struct {
 	WebhookDeleteInUseAllowed bool
 	// WebhookLimit caps webhooks, as on trial accounts (10); 0 means none.
 	WebhookLimit int
+
+	// AutomationNumericValues stores all-digit string values of automations
+	// as numbers.
+	AutomationNumericValues bool
+	// AutomationDefaultsLocked refuses updates to the default automations
+	// Zendesk doesn't let admins delete.
+	AutomationDefaultsLocked bool
+
+	// MacroRestrictionEmptyObject returns restriction: {} for unrestricted
+	// macros, as the docs' examples show, instead of null.
+	MacroRestrictionEmptyObject bool
+	// MacroRestrictionSingleID returns a one-group restriction as
+	// {type, id}, without ids.
+	MacroRestrictionSingleID bool
+	// MacroEmptyDescriptionNull stores an empty macro description as null.
+	MacroEmptyDescriptionNull bool
+	// MacroBooleanValues stores "true" and "false" macro action values as
+	// booleans.
+	MacroBooleanValues bool
+	// MacroListOmitsActions returns actions: [] in macro lists, as the docs'
+	// list examples show.
+	MacroListOmitsActions bool
 }
 
 // rulesState holds rules data that doesn't fit a Store.
@@ -50,13 +72,17 @@ type rulesState struct {
 	// creds are each webhook's credentials, which responses never show.
 	creds      map[string]Object
 	webhookSeq int
+	// locked are default automations Zendesk doesn't let admins delete.
+	locked map[string]bool
 }
 
 // Store kinds of the rules area.
 const (
-	ruleWebhooks   = "webhooks"
-	ruleCategories = "trigger_categories"
-	ruleTriggers   = "triggers"
+	ruleWebhooks    = "webhooks"
+	ruleCategories  = "trigger_categories"
+	ruleTriggers    = "triggers"
+	ruleAutomations = "automations"
+	ruleMacros      = "macros"
 )
 
 // DefaultTriggerCategoryName is the category the account's standard
@@ -66,6 +92,8 @@ const DefaultTriggerCategoryName = "Notifications"
 func (s *Server) registerRules() {
 	s.rules.creds = map[string]Object{}
 	s.ruleSeed()
+	s.ruleSeedAutomations()
+	s.ruleSeedMacros()
 
 	s.Handle("GET /api/v2/webhooks", s.ruleListWebhooks)
 	s.Handle("POST /api/v2/webhooks", s.ruleCreateWebhook)
@@ -85,6 +113,18 @@ func (s *Server) registerRules() {
 	s.Handle("GET /api/v2/triggers/{id}", s.ruleGetTrigger)
 	s.Handle("PUT /api/v2/triggers/{id}", s.ruleUpdateTrigger)
 	s.Handle("DELETE /api/v2/triggers/{id}", s.ruleDeleteTrigger)
+
+	s.Handle("GET /api/v2/automations", s.ruleListAutomations)
+	s.Handle("POST /api/v2/automations", s.ruleCreateAutomation)
+	s.Handle("GET /api/v2/automations/{id}", s.ruleGetAutomation)
+	s.Handle("PUT /api/v2/automations/{id}", s.ruleUpdateAutomation)
+	s.Handle("DELETE /api/v2/automations/{id}", s.ruleDeleteAutomation)
+
+	s.Handle("GET /api/v2/macros", s.ruleListMacros)
+	s.Handle("POST /api/v2/macros", s.ruleCreateMacro)
+	s.Handle("GET /api/v2/macros/{id}", s.ruleGetMacro)
+	s.Handle("PUT /api/v2/macros/{id}", s.ruleUpdateMacro)
+	s.Handle("DELETE /api/v2/macros/{id}", s.ruleDeleteMacro)
 }
 
 // ruleSeed adds the default category and some of Zendesk's standard
