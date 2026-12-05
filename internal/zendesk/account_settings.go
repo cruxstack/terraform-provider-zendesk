@@ -4,8 +4,11 @@
 package zendesk
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"strings"
 )
 
@@ -41,6 +44,57 @@ func (c *Client) GetAccountSettings(ctx context.Context) (*AccountSettings, erro
 		return nil, err
 	}
 	return &out.Settings, nil
+}
+
+// RawAccountSettings are the account's settings by group and name, as
+// Zendesk sends them. Numbers are json.Number.
+type RawAccountSettings map[string]map[string]any
+
+// GetRawAccountSettings reads every account setting.
+func (c *Client) GetRawAccountSettings(ctx context.Context) (RawAccountSettings, error) {
+	var out struct {
+		Settings map[string]json.RawMessage `json:"settings"`
+	}
+	if err := c.Get(ctx, "/api/v2/account/settings", nil, &out); err != nil {
+		return nil, err
+	}
+	return acctDecodeGroups(out.Settings)
+}
+
+// UpdateAccountSettings sends the given settings, by group and name, and
+// returns every account setting. Settings left out keep their value.
+func (c *Client) UpdateAccountSettings(ctx context.Context, groups map[string]map[string]any) (RawAccountSettings, error) {
+	var out struct {
+		Settings map[string]json.RawMessage `json:"settings"`
+	}
+	if err := c.Write(ctx, "account_settings", http.MethodPut, "/api/v2/account/settings",
+		map[string]any{"settings": groups}, &out); err != nil {
+		return nil, err
+	}
+	if out.Settings == nil {
+		return c.GetRawAccountSettings(ctx)
+	}
+	return acctDecodeGroups(out.Settings)
+}
+
+// acctDecodeGroups decodes each settings group that is an object; other
+// values are skipped.
+func acctDecodeGroups(in map[string]json.RawMessage) (RawAccountSettings, error) {
+	out := RawAccountSettings{}
+	for name, raw := range in {
+		raw = bytes.TrimSpace(raw)
+		if len(raw) == 0 || raw[0] != '{' {
+			continue
+		}
+		group := map[string]any{}
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		if err := dec.Decode(&group); err != nil {
+			return nil, fmt.Errorf("decoding the %s settings: %w", name, err)
+		}
+		out[name] = group
+	}
+	return out, nil
 }
 
 // acctBool is a boolean that Zendesk sometimes sends as the string "true"

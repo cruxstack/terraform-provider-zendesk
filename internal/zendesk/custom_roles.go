@@ -3,7 +3,11 @@
 
 package zendesk
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+)
 
 // CustomRoles are custom agent roles, on Enterprise plans and above.
 var CustomRoles = Collection{
@@ -24,4 +28,23 @@ type CustomRole struct {
 	Configuration   json.RawMessage `json:"configuration"`
 	CreatedAt       string          `json:"created_at"`
 	UpdatedAt       string          `json:"updated_at"`
+}
+
+// ConfigurationMap decodes the role's configuration. Numbers are
+// json.Number. A missing configuration is an empty map.
+func (r CustomRole) ConfigurationMap() (map[string]any, error) {
+	out := map[string]any{}
+	raw := bytes.TrimSpace(r.Configuration)
+	if len(raw) == 0 || string(raw) == "null" {
+		return out, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&out); err != nil {
+		return nil, fmt.Errorf("decoding the configuration of custom role %d: %w", r.ID, err)
+	}
+	if out == nil {
+		out = map[string]any{}
+	}
+	return out, nil
 }
