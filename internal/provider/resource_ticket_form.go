@@ -421,6 +421,70 @@ func fieldFormValidateConditions(ctx context.Context, l types.List, diags *diag.
 	}
 }
 
+// fieldFormKeepOrder returns api in prior's order when both hold the same
+// conditions, and each condition's child fields in prior's order when both
+// hold the same IDs. Zendesk may return them in another order, which has no
+// effect.
+func fieldFormKeepOrder(api []zendesk.TicketFormCondition, prior types.List) []zendesk.TicketFormCondition {
+	if !known(prior) || len(prior.Elements()) != len(api) {
+		return api
+	}
+	byKey := make(map[string]zendesk.TicketFormCondition, len(api))
+	for _, c := range api {
+		k := zendesk.ID(c.ParentFieldID) + "\x00" + fieldFormValue(c.Value)
+		if _, dup := byKey[k]; dup {
+			return api
+		}
+		byKey[k] = c
+	}
+	out := make([]zendesk.TicketFormCondition, 0, len(api))
+	for _, el := range prior.Elements() {
+		obj, ok := el.(types.Object)
+		if !ok || !known(obj) {
+			return api
+		}
+		a := obj.Attributes()
+		p, _ := a["parent_field_id"].(types.String)
+		v, _ := a["value"].(types.String)
+		k := p.ValueString() + "\x00" + v.ValueString()
+		c, ok := byKey[k]
+		if !known(p) || !known(v) || !ok {
+			return api
+		}
+		delete(byKey, k)
+		if kids, ok := a["child_fields"].(types.List); ok && known(kids) {
+			c.ChildFields = fieldFormKeepChildOrder(c.ChildFields, kids)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func fieldFormKeepChildOrder(api []zendesk.TicketFormChildField, prior types.List) []zendesk.TicketFormChildField {
+	if len(prior.Elements()) != len(api) {
+		return api
+	}
+	byID := make(map[string]zendesk.TicketFormChildField, len(api))
+	for _, ch := range api {
+		byID[zendesk.ID(ch.ID)] = ch
+	}
+	out := make([]zendesk.TicketFormChildField, 0, len(api))
+	for _, el := range prior.Elements() {
+		obj, ok := el.(types.Object)
+		if !ok || !known(obj) {
+			return api
+		}
+		id, _ := obj.Attributes()["id"].(types.String)
+		ch, ok := byID[id.ValueString()]
+		if !known(id) || !ok {
+			return api
+		}
+		delete(byID, id.ValueString())
+		out = append(out, ch)
+	}
+	return out
+}
+
 func (m *ticketFormModel) fromAPI(f *zendesk.TicketForm, info fieldFormInfo) {
 	m.ID = types.StringValue(zendesk.ID(f.ID))
 	m.Name = types.StringValue(fieldRawOr(f.RawName, f.Name))
@@ -428,15 +492,19 @@ func (m *ticketFormModel) fromAPI(f *zendesk.TicketForm, info fieldFormInfo) {
 	m.EndUserVisible = types.BoolValue(f.EndUserVisible)
 	m.Active = types.BoolValue(f.Active)
 	m.InAllBrands = types.BoolValue(f.InAllBrands)
+	// Zendesk may list every brand for a form in all brands; state keeps
+	// the set empty then.
 	brands := make([]attr.Value, 0, len(f.RestrictedBrandIDs))
 	for _, id := range f.RestrictedBrandIDs {
-		brands = append(brands, types.StringValue(zendesk.ID(id)))
+		if !f.InAllBrands {
+			brands = append(brands, types.StringValue(zendesk.ID(id)))
+		}
 	}
 	m.RestrictedBrandIDs = types.SetValueMust(types.StringType, brands)
 	m.Default = types.BoolValue(f.Default)
 	m.TicketFieldIDs = fieldFormFieldIDs(f.TicketFieldIDs, m.TicketFieldIDs, info.system)
-	m.AgentConditions = fieldFormConditionsState(f.AgentConditions, true)
-	m.EndUserConditions = fieldFormConditionsState(f.EndUserConditions, false)
+	m.AgentConditions = fieldFormConditionsState(fieldFormKeepOrder(f.AgentConditions, m.AgentConditions), true)
+	m.EndUserConditions = fieldFormConditionsState(fieldFormKeepOrder(f.EndUserConditions, m.EndUserConditions), false)
 }
 
 func (m *ticketFormModel) brandIDs(ctx context.Context, diags *diag.Diagnostics) []int64 {
@@ -605,7 +673,7 @@ func (r *ticketFormResource) Schema(ctx context.Context, _ resource.SchemaReques
 				Computed:    true,
 				ElementType: types.StringType,
 				MarkdownDescription: "The IDs of the brands the form is limited to when `in_all_brands` is `false`. " +
-					"Left as Zendesk has it when omitted.",
+					"Left as Zendesk has it when omitted. Empty while `in_all_brands` is `true`.",
 				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
 			},
 			"default": schema.BoolAttribute{
@@ -645,6 +713,10 @@ func (r *ticketFormResource) ValidateConfig(ctx context.Context, req resource.Va
 		return
 	}
 	fieldFormValidateConditions(ctx, cfg.AgentConditions, &resp.Diagnostics)
+	if known(cfg.InAllBrands) && cfg.InAllBrands.ValueBool() && known(cfg.RestrictedBrandIDs) && len(cfg.RestrictedBrandIDs.Elements()) > 0 {
+		resp.Diagnostics.AddAttributeError(path.Root("restricted_brand_ids"), "restricted_brand_ids is only for forms limited to some brands",
+			"Set in_all_brands = false to limit the form to these brands, or remove restricted_brand_ids.")
+	}
 }
 
 func (r *ticketFormResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
@@ -656,6 +728,20 @@ func (r *ticketFormResource) ModifyPlan(ctx context.Context, req resource.Modify
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+	// Unconfigured brand IDs follow in_all_brands: empty while the form is
+	// in every brand, and Zendesk's choice when it no longer is.
+	var cfgBrands types.Set
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("restricted_brand_ids"), &cfgBrands)...)
+	if cfgBrands.IsNull() && known(plan.InAllBrands) {
+		switch {
+		case plan.InAllBrands.ValueBool() && len(plan.RestrictedBrandIDs.Elements()) > 0:
+			resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("restricted_brand_ids"),
+				types.SetValueMust(types.StringType, []attr.Value{}))...)
+		case !plan.InAllBrands.ValueBool() && state.InAllBrands.ValueBool():
+			resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("restricted_brand_ids"),
+				types.SetUnknown(types.StringType))...)
+		}
 	}
 	if l := fieldFormFillConditions(ctx, plan.AgentConditions, state.AgentConditions); !l.Equal(plan.AgentConditions) {
 		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("agent_conditions"), l)...)

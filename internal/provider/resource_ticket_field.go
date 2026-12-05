@@ -184,6 +184,10 @@ func (r *ticketFieldResource) Schema(ctx context.Context, _ resource.SchemaReque
 		}
 	}
 	target, filter := fieldRelationshipSchemas("`lookup` and `multi_lookup`")
+	tag := optStr("For `checkbox` fields: a lowercase tag added to tickets when the box is checked. Not allowed for " +
+		"other types. A tag can't be used by another field or option. Left as Zendesk has it when omitted; " +
+		"set `\"\"` to clear it.")
+	tag.Validators = []validator.String{fieldLowercaseValidator{}}
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "A custom ticket field, or a system ticket field brought under management by import. " +
 			"Optional attributes left out of the configuration keep the value Zendesk has. Position isn't managed; " +
@@ -216,7 +220,7 @@ func (r *ticketFieldResource) Schema(ctx context.Context, _ resource.SchemaReque
 			"description": optStr("Describes the field's purpose to users. Left as Zendesk has it when omitted; " +
 				"set `\"\"` to clear it."),
 			"title_in_portal": optStr("The title end users see in the help center. Left as Zendesk has it when " +
-				"omitted; Zendesk uses `title` for new fields."),
+				"omitted; Zendesk uses `title` until it's set, so a new `title` may change it."),
 			"agent_description": optStr("A description only agents see. Left as Zendesk has it when omitted; set " +
 				"`\"\"` to clear it."),
 			"active":   optBool("Whether the field is available. Left as Zendesk has it when omitted; new fields are active."),
@@ -231,9 +235,7 @@ func (r *ticketFieldResource) Schema(ctx context.Context, _ resource.SchemaReque
 				"agent interface (classic interface only). Left as Zendesk has it when omitted."),
 			"regexp_for_validation": optStr("For `regexp` fields: the pattern values must match. Not allowed for " +
 				"other types. Left as Zendesk has it when omitted."),
-			"tag": optStr("For `checkbox` fields: a tag added to tickets when the box is checked. Not allowed for " +
-				"other types. A tag can't be used by another field or option. Left as Zendesk has it when omitted; " +
-				"set `\"\"` to clear it."),
+			"tag":                      tag,
 			"custom_field_options":     fieldOptionsSchema(true, fieldTicketOptionTypes, "tickets and macros"),
 			"relationship_target_type": target,
 			"relationship_filter":      filter,
@@ -285,6 +287,13 @@ func (r *ticketFieldResource) ModifyPlan(ctx context.Context, req resource.Modif
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+	// Zendesk shows title to end users until title_in_portal is set on its
+	// own, so a new title may change an unconfigured title_in_portal.
+	var cfgPortal types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("title_in_portal"), &cfgPortal)...)
+	if cfgPortal.IsNull() && known(plan.Title) && !plan.Title.Equal(state.Title) && state.TitleInPortal.Equal(state.Title) {
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("title_in_portal"), types.StringUnknown())...)
 	}
 	opts, removed := fieldPlanOptions(plan.CustomFieldOptions, state.CustomFieldOptions, true)
 	if !opts.Equal(plan.CustomFieldOptions) {

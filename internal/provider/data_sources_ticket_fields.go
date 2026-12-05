@@ -147,9 +147,7 @@ func (d *ticketFieldDataSource) Read(ctx context.Context, req datasource.ReadReq
 	id := m.ID.ValueString()
 	if id == "" {
 		var err error
-		id, err = resolveImportID(ctx, d.client, zendesk.TicketFields, m.Title.ValueString(), "zendesk_ticket_field",
-			func(f zendesk.TicketField) string { return f.Title },
-			func(f zendesk.TicketField) string { return zendesk.ID(f.ID) })
+		id, err = fieldTicketFieldByTitle(ctx, d.client, m.Title.ValueString())
 		if err != nil {
 			resp.Diagnostics.AddError("Finding the ticket field failed", explain(err))
 			return
@@ -194,6 +192,23 @@ func (d *ticketFieldDataSource) Read(ctx context.Context, req datasource.ReadReq
 		CustomFieldOptions:     types.ListValueMust(types.ObjectType{AttrTypes: fieldDataOptionAttrTypes}, opts),
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+// fieldTicketFieldByTitle finds the one field with a title, exactly and
+// then without case. Unlike an import ID, an all-digit title is a title.
+func fieldTicketFieldByTitle(ctx context.Context, c *zendesk.Client, title string) (string, error) {
+	fields, err := zendesk.List[zendesk.TicketField](ctx, c, zendesk.TicketFields)
+	if err != nil {
+		return "", err
+	}
+	titleOf := func(f zendesk.TicketField) string { return f.Title }
+	idOf := func(f zendesk.TicketField) string { return zendesk.ID(f.ID) }
+	for _, exact := range []bool{true, false} {
+		if id, ok, err := matchOne(fields, title, "zendesk_ticket_field", titleOf, idOf, exact); ok || err != nil {
+			return id, err
+		}
+	}
+	return "", fmt.Errorf("no zendesk_ticket_field has the title %q", title)
 }
 
 // NewTicketFieldsDataSource returns the zendesk_ticket_fields data source.

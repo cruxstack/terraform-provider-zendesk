@@ -58,12 +58,13 @@ func fakeLimiter(perMinute int) (*Limiter, *fakeClock) {
 	return NewLimiter(perMinute).WithClock(c.now, c.sleep), c
 }
 
-func headers(kv ...string) *http.Response {
+// observe passes a response with the given headers to l.
+func observe(l *Limiter, route string, kv ...string) {
 	h := http.Header{}
 	for i := 0; i+1 < len(kv); i += 2 {
 		h.Set(kv[i], kv[i+1])
 	}
-	return &http.Response{Header: h}
+	l.Observe(route, &http.Response{Header: h, Body: http.NoBody})
 }
 
 func TestLimiterBudgetIsAQuarterOfTheAccountLimit(t *testing.T) {
@@ -71,14 +72,14 @@ func TestLimiterBudgetIsAQuarterOfTheAccountLimit(t *testing.T) {
 	if got := l.Budget(); got != 50 {
 		t.Fatalf("budget before the limit is known = %d, want 50 (a quarter of 200)", got)
 	}
-	l.Observe("GET /api/v2/users/me", headers("X-Rate-Limit", "700"))
+	observe(l, "GET /api/v2/users/me", "X-Rate-Limit", "700")
 	if got := l.AccountLimit(); got != 700 {
 		t.Fatalf("account limit = %d, want 700", got)
 	}
 	if got := l.Budget(); got != 175 {
 		t.Fatalf("budget = %d, want 175", got)
 	}
-	l.Observe("GET /api/v2/users/me", headers("Ratelimit-Limit", "2500"))
+	observe(l, "GET /api/v2/users/me", "Ratelimit-Limit", "2500")
 	if got := l.Budget(); got != 625 {
 		t.Fatalf("budget from ratelimit-limit = %d, want 625", got)
 	}
@@ -86,7 +87,7 @@ func TestLimiterBudgetIsAQuarterOfTheAccountLimit(t *testing.T) {
 
 func TestLimiterConfiguredBudgetWins(t *testing.T) {
 	l, _ := fakeLimiter(90)
-	l.Observe("GET /api/v2/users/me", headers("X-Rate-Limit", "700"))
+	observe(l, "GET /api/v2/users/me", "X-Rate-Limit", "700")
 	if got := l.Budget(); got != 90 {
 		t.Fatalf("budget = %d, want the configured 90", got)
 	}
@@ -135,14 +136,14 @@ func TestLimiterBudgetHoldsAcrossConcurrentOperations(t *testing.T) {
 func TestLimiterHeadroomGuardPausesEveryone(t *testing.T) {
 	l, c := fakeLimiter(1_000_000)
 	ctx := context.Background()
-	l.Observe("GET /api/v2/groups", headers("X-Rate-Limit", "200", "X-Rate-Limit-Remaining", "100", "Ratelimit-Reset", "7"))
+	observe(l, "GET /api/v2/groups", "X-Rate-Limit", "200", "X-Rate-Limit-Remaining", "100", "Ratelimit-Reset", "7")
 	if err := l.Wait(ctx, "GET /api/v2/brands"); err != nil {
 		t.Fatal(err)
 	}
 	if got := c.total(); got != 0 {
 		t.Fatalf("waited %s with half the limit left, want no wait", got)
 	}
-	l.Observe("GET /api/v2/groups", headers("X-Rate-Limit", "200", "X-Rate-Limit-Remaining", "30", "Ratelimit-Reset", "7"))
+	observe(l, "GET /api/v2/groups", "X-Rate-Limit", "200", "X-Rate-Limit-Remaining", "30", "Ratelimit-Reset", "7")
 	if err := l.Wait(ctx, "GET /api/v2/brands"); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +151,7 @@ func TestLimiterHeadroomGuardPausesEveryone(t *testing.T) {
 		t.Fatalf("waited %s with 30 of 200 left, want 7s (until the reset)", got)
 	}
 	c.reset()
-	l.Observe("GET /api/v2/groups", headers("X-Rate-Limit", "200", "X-Rate-Limit-Remaining", "10"))
+	observe(l, "GET /api/v2/groups", "X-Rate-Limit", "200", "X-Rate-Limit-Remaining", "10")
 	if err := l.Wait(ctx, "GET /api/v2/brands"); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +164,7 @@ func TestLimiterEndpointLimitPausesOnlyItsRoute(t *testing.T) {
 	l, c := fakeLimiter(1_000_000)
 	ctx := context.Background()
 	route := "GET /api/v2/ticket_fields"
-	l.Observe(route, headers("Zendesk-RateLimit-ticket-fields-index", "total=300; remaining=0; resets=12"))
+	observe(l, route, "Zendesk-RateLimit-ticket-fields-index", "total=300; remaining=0; resets=12")
 	if err := l.Wait(ctx, "GET /api/v2/groups"); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +251,7 @@ func TestWaitReasonNamesTheLimits(t *testing.T) {
 	if got := l.waitReason("GET /x"); !strings.Contains(got, "not yet known") || !strings.Contains(got, "budget 50") {
 		t.Fatalf("reason = %q", got)
 	}
-	l.Observe("GET /x", headers("X-Rate-Limit", "400"))
+	observe(l, "GET /x", "X-Rate-Limit", "400")
 	l.PauseAll(time.Second)
 	if got := l.waitReason("GET /x"); !strings.Contains(got, "400 a minute") || !strings.Contains(got, "rate limit was reached") {
 		t.Fatalf("reason = %q", got)
