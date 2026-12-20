@@ -67,3 +67,15 @@ release:
       name_template: "{{ .ProjectName }}_{{ .Version }}_manifest.json"
   # mark as draft=false so the registry webhook picks it up automatically.
   draft: false
+
+changelog:
+  sort: asc
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\(.+\))??!?:.+$'
+      order: 0
+    - title: Bug Fixes
+      regexp: '^.*?fix(\(.+\))??!?:.+$'
+      order: 1
+    - title: Other Changes
+      order: 999
