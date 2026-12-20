@@ -1,5 +1,5 @@
-// Copyright (c) Cruxstack
-// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) CruxStack
+// SPDX-License-Identifier: Apache-2.0
 
 // Package zendesk is a small client for the Zendesk Support API with the
 // authentication, rate limiting and retries the provider needs.

@@ -1,5 +1,5 @@
-// Copyright (c) Cruxstack
-// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) CruxStack
+// SPDX-License-Identifier: Apache-2.0
 
 // Package fake is an in-memory fake of the parts of the Zendesk Support API
 // the provider calls, for unit and acceptance tests. It is written from
